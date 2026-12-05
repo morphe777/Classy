@@ -1,0 +1,23 @@
+# Real data, secrets, personal files: never in Git (public repository)
+data/
+*.db
+*.db-*
+.env
+.env.*
+!.env.example
+
+# Local follow-up files and audits
+.suivi/
+docs/audit/
+
+# Personal Claude Code settings and dev skill
+.claude/settings.local.json
+.claude/skills/
+
+# Build and dependencies (adjust to the stack)
+node_modules/
+dist/
+.venv/
+__pycache__/
+target/
+coverage/

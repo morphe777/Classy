@@ -1,0 +1,69 @@
+[project]
+name = "classy"
+dynamic = ["version"]
+description = "Classy — local classifier that sets Kura note categories with a local LLM"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "argon2-cffi>=25.1.0",
+    "croniter>=7.0.0",
+    "fastapi>=0.165.1",
+    "httpx>=0.29.0",
+    "itsdangerous>=2.2.0",
+    "jinja2>=3.1.6",
+    "python-multipart>=0.0.34",
+    "uvicorn>=0.55.0",
+]
+
+[project.scripts]
+classy = "classy.cli:main"
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/classy/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/classy"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF", "ASYNC"]
+ignore = ["RUF001", "RUF002", "RUF003", "S101", "B008"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S", "B", "SIM", "RUF", "E501"]
+
+[tool.mypy]
+python_version = "3.12"
+mypy_path = "src"
+strict = true
+
+[[tool.mypy.overrides]]
+module = ["croniter.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra -q"
+markers = [
+  "e2e: browser tests (Playwright)",
+  "kura_live: read-only tests against a real Kura (CLASSY_KURA_URL set)",
+  "ollama_live: tests against a real Ollama (CLASSY_OLLAMA_URL set)",
+]
+
+[dependency-groups]
+dev = [
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "pytest-playwright>=0.10.0",
+    "ruff>=0.17.6",
+    "types-croniter>=6.2.4.20261122",
+]

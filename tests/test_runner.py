@@ -1,0 +1,232 @@
+"""Full runs against a fake Kura and a scripted LLM (spec "Cycle d'un run", D-06, D-07, D-12, D-13)."""
+
+from __future__ import annotations
+
+import pytest
+
+from classy.classifier import Classifier
+from classy.db import Database
+from classy.kura import KuraError
+from classy.runner import RunBusy, Runner
+from tests.conftest import CATS
+from tests.fakes import FakeKura, FakeNote, ListAlerter, ScriptedLlm, keyword_rule, now
+
+
+@pytest.fixture
+def env():
+    db = Database(":memory:")
+    kura = FakeKura(CATS)
+    llm = ScriptedLlm(keyword_rule)
+    alerts = ListAlerter()
+    runner = Runner(db, kura, Classifier(llm, "fake:1b", passes=3, num_ctx=4096, seed=1), alerts, 0.67, "", now)
+    return db, kura, llm, alerts, runner
+
+
+def test_run_classifies_new_notes_and_writes(env):
+    db, kura, llm, alerts, runner = env
+    kura.notes = {"a.md": FakeNote("my family dinner"), "b.md": FakeNote("docker compose")}
+    res = runner.run("manual")
+    assert res.status == "success" and res.stats["written"] == 2
+    assert kura.notes["a.md"].category == "Personal" and kura.notes["a.md"].class_source == "classifier"
+    assert db.get_note("b.md").status == "ok" and db.get_note("b.md").confidence == 1.0
+    assert llm.calls == 6  # 2 notes × 3 passes
+    assert alerts.messages == []  # nothing to review
+
+
+def test_second_run_without_change_calls_no_llm(env):
+    db, kura, llm, _, runner = env
+    kura.notes = {"a.md": FakeNote("docker")}
+    runner.run("manual")
+    llm.calls = 0
+    res = runner.run("scheduled")
+    assert llm.calls == 0 and res.stats["unchanged"] == 1 and res.stats["to_classify"] == 0
+
+
+def test_rename_moves_row_without_llm(env):
+    db, kura, llm, _, runner = env
+    kura.notes = {"old/a.md": FakeNote("docker")}
+    runner.run("manual")
+    kura.notes = {"new/a.md": kura.notes.pop("old/a.md")}
+    llm.calls = 0
+    res = runner.run("manual")
+    assert llm.calls == 0 and res.stats["renamed"] == 1
+    assert db.get_note("old/a.md") is None and db.get_note("new/a.md").kura_category == "Technical"
+
+
+def test_vanished_note_is_purged(env):
+    db, kura, _, _, runner = env
+    kura.notes = {"a.md": FakeNote("docker")}
+    runner.run("manual")
+    kura.notes = {}
+    assert runner.run("manual").stats["purged"] == 1 and db.get_note("a.md") is None
+
+
+def test_edited_note_is_reclassified(env):
+    db, kura, llm, _, runner = env
+    kura.notes = {"a.md": FakeNote("docker")}
+    runner.run("manual")
+    kura.notes["a.md"].content = "my diagnosis"
+    runner.run("manual")
+    assert kura.notes["a.md"].category == "Health"  # M3: more sensitive, written
+
+
+def test_M1_human_note_never_written_disagreement_alerted_once(env):
+    db, kura, _, alerts, runner = env
+    kura.notes = {"h.md": FakeNote("my diagnosis", "Technical", "human")}
+    runner.run("manual")
+    assert kura.writes == [] and db.get_note("h.md").status == "disagreement"
+    assert len(alerts.messages) == 1 and "h.md" in alerts.messages[0] and "Disagreements: 1" in alerts.messages[0]
+    runner.run("manual")  # unchanged: not reclassified, not alerted again
+    assert len(alerts.messages) == 1
+
+
+def test_M2_low_confidence_writes_fallback_most_sensitive(env):
+    db, kura, llm, alerts, runner = env
+    llm.rule = lambda u, n: ["Technical", "Personal", "Finance"][n % 3]
+    kura.notes = {"a.md": FakeNote("anything")}
+    runner.run("manual")
+    assert kura.notes["a.md"].category == "Health"  # fallback = most sensitive
+    assert kura.writes[0]["confidence"] == 0.0  # D-09
+    row = db.get_note("a.md")
+    assert row.status == "review" and row.proposed == "Finance"  # tie → most sensitive, Finance < Security alpha
+    assert "To review: 1" in alerts.messages[0]
+
+
+def test_configured_fallback_must_be_active(env):
+    db, kura, llm, alerts, runner = env
+    runner.fallback_category = "OldPrivate"
+    kura.notes = {"a.md": FakeNote("x")}
+    res = runner.run("manual")
+    assert res.status == "failed" and "not an active" in res.error
+    assert "FAILED" in alerts.messages[0]
+
+
+def test_hash_changed_between_read_and_write_is_error_then_retried(env):
+    db, kura, llm, _, runner = env
+    kura.notes = {"a.md": FakeNote("docker")}
+    kura.change_before_write = {"a.md"}
+    runner.run("manual")
+    row = db.get_note("a.md")
+    assert row.status == "error" and row.action == "error:write:conflict"
+    kura.change_before_write = set()
+    runner.run("manual")
+    assert db.get_note("a.md").status == "ok" and kura.notes["a.md"].category == "Technical"
+
+
+def test_too_large_note_is_error_with_motive(env):
+    db, kura, llm, _, runner = env
+    kura.notes = {"big.md": FakeNote("x")}
+    kura.fail_read["big.md"] = KuraError(
+        "invalid_argument", "Note trop volumineuse (> 200000 octets) : lire par section."
+    )
+    runner.run("manual")
+    row = db.get_note("big.md")
+    assert row.status == "error" and row.motives == ("too_large",) and llm.calls == 0
+
+
+def test_D13_quota_stops_run_incomplete_and_resumes(env):
+    db, kura, llm, alerts, runner = env
+    kura.notes = {"a.md": FakeNote("docker"), "b.md": FakeNote("family")}
+    kura.fail_read["b.md"] = KuraError("rate_limited", "quota", 3600)
+    res = runner.run("manual")
+    assert res.status == "incomplete" and db.get_note("a.md").status == "ok" and db.get_note("b.md") is None
+    del kura.fail_read["b.md"]
+    llm.calls = 0
+    res = runner.run("manual")  # D-06: resumes with what is left
+    assert res.status == "success" and res.stats["to_classify"] == 1 and llm.calls == 3
+
+
+def test_ollama_unavailable_fails_run_and_alerts(env):
+    db, kura, llm, alerts, runner = env
+    llm.unavailable = True
+    kura.notes = {"a.md": FakeNote("docker")}
+    res = runner.run("manual")
+    assert res.status == "failed" and "LLM unavailable" in res.error and db.get_note("a.md") is None
+    assert "FAILED" in alerts.messages[0]
+
+
+def test_invalid_llm_answer_is_note_error_run_continues(env):
+    db, kura, llm, _, runner = env
+    llm.raw = '{"category": "Nope", "reason": "", "mixed": false}'
+    kura.notes = {"a.md": FakeNote("docker")}
+    res = runner.run("manual")
+    assert res.status == "success" and db.get_note("a.md").status == "error"
+    assert llm.calls == 2  # one retry
+
+
+def test_reclassify_all_reclassifies_unchanged(env):
+    db, kura, llm, _, runner = env
+    kura.notes = {"a.md": FakeNote("docker")}
+    runner.run("manual")
+    llm.calls = 0
+    runner.run("reclassify_all")
+    assert llm.calls == 3
+
+
+def test_one_run_at_a_time(env):
+    db, kura, llm, _, runner = env
+    runner._lock.acquire()
+    with pytest.raises(RunBusy):
+        runner.run("manual")
+    with pytest.raises(RunBusy):
+        runner.start("manual")
+    runner._lock.release()
+
+
+def test_background_start_runs_and_releases_lock(env):
+    db, kura, llm, _, runner = env
+    kura.notes = {"a.md": FakeNote("docker")}
+    run_id = runner.start("manual")
+    for _ in range(200):
+        if not runner.busy:
+            break
+        import time
+
+        time.sleep(0.01)
+    assert db.runs()[0].id == run_id and db.runs()[0].status == "success"
+
+
+def test_D06_running_run_left_by_a_stop_becomes_interrupted():
+    db = Database(":memory:")
+    db.start_run("manual", "2026-12-31T23:00:00+01:00")
+    assert db.interrupt_running("2026-12-31T23:59:00+01:00") == 1
+    assert db.runs()[0].status == "interrupted"
+
+
+def test_human_classify_sets_source_human_and_ok(env):
+    db, kura, llm, _, runner = env
+    kura.notes = {"a.md": FakeNote("my diagnosis", "Technical", "human")}
+    runner.run("manual")
+    runner.human_classify("a.md", "health")
+    assert kura.writes[-1] == {"path": "a.md", "category": "Health", "confidence": 1.0, "source": "human"}
+    row = db.get_note("a.md")
+    assert row.status == "ok" and row.class_source == "human" and row.kura_category == "Health"
+    llm.calls = 0
+    runner.run("manual")  # category changed in Kura by us: row is in sync, no reclassification
+    assert llm.calls == 0
+
+
+def test_human_classify_conflict_raises(env):
+    db, kura, llm, _, runner = env
+    kura.notes = {"a.md": FakeNote("docker", "Health", "classifier")}
+    runner.run("manual")
+    kura.notes["a.md"].content = "changed"
+    with pytest.raises(KuraError) as e:
+        runner.human_classify("a.md", "Technical")
+    assert e.value.code == "conflict"
+
+
+def test_prompt_category_order_is_shuffled_between_passes(env):
+    db, kura, llm, _, runner = env
+    kura.notes = {"a.md": FakeNote("docker")}
+    runner.run("manual")
+    assert len(set(llm.systems)) > 1
+
+
+def test_kura_metadata_keys_never_reach_the_llm(env):
+    db, kura, llm, _, runner = env
+    seen = []
+    llm.rule = lambda u, n: (seen.append(u), "Technical")[1]
+    kura.notes = {"a.md": FakeNote("body", frontmatter={"title": "T", "kura_category": "Health"})}
+    runner.run("manual")
+    assert "title" in seen[0] and "kura_category" not in seen[0]
