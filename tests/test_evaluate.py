@@ -49,3 +49,16 @@ def test_evaluate_runs_classifier_and_renders(catalog):
     render([r, score("other", outs[:1], catalog)], catalog, buf)
     text = buf.getvalue()
     assert "UNDER-classified (less sensitive than expected): 1" in text and "- b.md" in text and "summary" in text
+
+
+def test_E2_accuracy_by_agreement_and_E3_cache_share(catalog):
+    outs = [
+        Outcome("a.md", "Health", "Health", 1.0, 1.0),
+        Outcome("b.md", "Health", "Technical", 1.0, 1.0),
+        Outcome("c.md", "Personal", "Personal", 0.6667, 1.0),
+    ]
+    r = score("m", outs, catalog, {"calls": 9, "prompt_tokens": 1000, "cached_tokens": 600})
+    assert r.by_agreement == {"100%": [2, 1], "67%": [1, 1]} and r.cached_share == 0.6
+    buf = io.StringIO()
+    render([r], catalog, buf)
+    assert "100% agree: 1/2 right" in buf.getvalue() and "cache: 60%" in buf.getvalue()

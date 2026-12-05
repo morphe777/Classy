@@ -53,7 +53,7 @@ def build(settings: Settings) -> App:
     runner = Runner(
         db,
         kura,
-        Classifier(ollama, settings.model, settings.passes, settings.num_ctx),
+        Classifier(ollama, settings.model, settings.passes, settings.num_ctx, shuffle=settings.shuffle_categories),
         alerts,
         settings.threshold,
         settings.fallback_category,

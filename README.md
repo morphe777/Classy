@@ -13,8 +13,10 @@ ailleurs qu'à Ollama, et n'apparaît jamais dans les logs ni dans les alertes.
 2. **Comparaison** avec la base locale. On classe une note nouvelle, modifiée (hash), non classée,
    d'une catégorie remplacée, ou en erreur au run précédent. Même hash sous un autre chemin = renommage,
    sans appel au LLM. Une note disparue est purgée de la base.
-3. **Classement**, note par note : N passages (3 par défaut), ordre des catégories mélangé, vote.
-   Confiance = part des passages d'accord. Note trop longue : découpée, niveau le plus élevé gardé.
+3. **Classement**, note par note : N passages (3 par défaut) avec le même prompt (consignes, catégories
+   dans l'ordre du catalogue, puis la note), que le cache de préfixe d'Ollama sert sans le relire ; seul le
+   tirage varie. Vote : confiance = part des passages d'accord. Note trop longue : découpée, niveau le plus
+   élevé gardé.
 4. **Décision** :
 
 | Situation | Classy écrit ? | Statut |
@@ -76,7 +78,7 @@ Ollama tourne **hors Docker** : Docker Desktop pour Mac n'a pas accès au GPU (M
    - **Filtrer alors le port 11434 avec pf** : Ollama n'a aucune authentification.
 
 **Mémoire (16 Go partagés)** :
-- Classy fixe `num_ctx` à chaque appel (8 192 par défaut) et `keep_alive` (10 min) : le modèle se
+- Classy fixe `num_ctx` à chaque appel (16 384 par défaut) et `keep_alive` (10 min) : le modèle se
   décharge peu après le run de nuit.
 - Le 9b tient, mais laisse moins de marge aux autres conteneurs pendant le run.
 
@@ -93,7 +95,8 @@ Variables d'environnement (stack Docker). **Les secrets ne vont jamais dans Git.
 | `CLASSY_MODEL` | `qwen3.5:4b` | modèle Ollama |
 | `CLASSY_PASSES` | `3` | passages par note (vote) |
 | `CLASSY_TEMPERATURE` | `0.2` | un peu au-dessus de 0 |
-| `CLASSY_NUM_CTX` | `8192` | contexte fixé à chaque appel |
+| `CLASSY_NUM_CTX` | `16384` | contexte fixé à chaque appel (4096 trop court pour de vraies notes, mesuré) |
+| `CLASSY_SHUFFLE_CATEGORIES` | `false` | mélanger l'ordre des catégories à chaque passage (désactive le cache de préfixe) |
 | `CLASSY_KEEP_ALIVE` | `10m` | durée de maintien du modèle après un appel |
 | `CLASSY_THRESHOLD` | `0.66` | seuil de confiance (2 passages sur 3) |
 | `CLASSY_FALLBACK_CATEGORY` | la plus sensible | catégorie de repli |
@@ -140,6 +143,7 @@ Kura. Il lit chaque note une fois, ce qui compte dans le quota du jeton.
    - précision ;
    - matrice de confusion (attendu × proposé) ;
    - temps moyen par note ;
+   - précision par niveau d'accord des passages (le vote est-il informatif ?) et part du prompt lue en cache ;
    - surtout **UNDER-classified** : le nombre de notes classées **moins sensibles** que l'attendu, et
      leurs chemins. C'est l'erreur qui expose une note : c'est la métrique qui compte.
 

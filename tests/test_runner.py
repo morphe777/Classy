@@ -216,10 +216,28 @@ def test_human_classify_conflict_raises(env):
     assert e.value.code == "conflict"
 
 
-def test_prompt_category_order_is_shuffled_between_passes(env):
+def test_D24_passes_of_a_note_send_the_same_prompt_and_catalog_order(env):
     db, kura, llm, _, runner = env
-    kura.notes = {"a.md": FakeNote("docker")}
+    users = []
+    llm.rule = lambda u, n: (users.append(u), "Technical")[1]
+    kura.notes = {"a.md": FakeNote("docker"), "b.md": FakeNote("compose")}
     runner.run("manual")
+    assert len(set(llm.systems)) == 1  # same system prompt for every note and pass: cacheable prefix
+    names = [c.name for c in CATS if not c.replaced_by]
+    pos = [llm.systems[0].index(f"- name: {n}\n") for n in names]
+    assert pos == sorted(pos)  # catalog order
+    assert users[0] == users[1] == users[2] and users[3] == users[4] == users[5]  # same marker per note
+    assert users[0] != users[3]  # a new marker for each note
+    assert llm.systems[0].index("Rules:") < llm.systems[0].index("Categories")  # rules, then categories
+
+
+def test_D24_shuffle_option_changes_order_between_passes():
+    from classy.classifier import Classifier
+    from classy.domain.categories import Catalog
+
+    llm = ScriptedLlm(keyword_rule)
+    clf = Classifier(llm, "fake", 5, 8192, seed=1, shuffle=True)
+    clf.classify("a.md", "docker", Catalog(CATS))
     assert len(set(llm.systems)) > 1
 
 

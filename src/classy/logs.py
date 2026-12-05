@@ -28,6 +28,7 @@ ALLOWED_FIELDS = frozenset(
         "duration_ms",
         "prompt_tokens",
         "output_tokens",
+        "cached_tokens",
         "proposed",
         "confidence",
         "mixed",

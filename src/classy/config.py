@@ -21,8 +21,9 @@ class Settings:
     ollama_url: str = "http://host.docker.internal:11434"
     model: str = "qwen3.5:4b"
     passes: int = 3
+    shuffle_categories: bool = False  # D-24: fixed order, prefix cache; True if eval shows a position bias
     temperature: float = 0.2
-    num_ctx: int = 8192
+    num_ctx: int = 16384  # measured on the M1: 4096 too short for real notes
     keep_alive: str = "10m"
     llm_timeout_s: float = 300.0
     # Decision

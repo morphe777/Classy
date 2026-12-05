@@ -44,6 +44,9 @@ class Report:
     mean_confidence: float | None
     under_paths: list[str] = field(default_factory=list)
     confusion: dict[str, dict[str, int]] = field(default_factory=dict)  # expected → predicted → count
+    # E2: is the vote informative? agreement level ("100%", "67%"…) → [notes, right]
+    by_agreement: dict[str, list[int]] = field(default_factory=dict)
+    cached_share: float | None = None  # E3: prompt tokens read from Ollama's cache / prompt tokens
 
 
 def read_reference(path: str | Path, catalog: Catalog) -> list[tuple[str, str]]:
@@ -68,8 +71,8 @@ def read_reference(path: str | Path, catalog: Catalog) -> list[tuple[str, str]]:
     return out
 
 
-def score(model: str, outcomes: list[Outcome], catalog: Catalog) -> Report:
-    """Pure: metrics from outcomes."""
+def score(model: str, outcomes: list[Outcome], catalog: Catalog, llm_stats: dict[str, int] | None = None) -> Report:
+    """Pure: metrics from outcomes (and the classifier's token counters, for E3)."""
     done = [o for o in outcomes if o.predicted is not None]
     under = over = same_other = right = 0
     under_paths: list[str] = []
@@ -88,6 +91,15 @@ def score(model: str, outcomes: list[Outcome], catalog: Catalog) -> Report:
             over += 1
         else:
             same_other += 1
+    by_agreement: dict[str, list[int]] = {}
+    for o in done:
+        if o.confidence is None:
+            continue
+        cell = by_agreement.setdefault(f"{o.confidence:.0%}", [0, 0])
+        cell[0] += 1
+        cell[1] += int(o.predicted == o.expected)
+    prompt = (llm_stats or {}).get("prompt_tokens", 0)
+    cached = (llm_stats or {}).get("cached_tokens", 0)
     confs = [o.confidence for o in done if o.confidence is not None]
     return Report(
         model=model,
@@ -101,6 +113,8 @@ def score(model: str, outcomes: list[Outcome], catalog: Catalog) -> Report:
         mean_confidence=round(sum(confs) / len(confs), 4) if confs else None,
         under_paths=sorted(under_paths),
         confusion={e: dict(c) for e, c in confusion.items()},
+        by_agreement=dict(sorted(by_agreement.items(), key=lambda kv: -float(kv[0].rstrip("%")))),
+        cached_share=round(cached / prompt, 4) if prompt else None,
     )
 
 
@@ -137,6 +151,11 @@ def render(reports: list[Report], catalog: Catalog, out: TextIO) -> None:
         for p in r.under_paths:
             out.write(f"    - {p}\n")
         out.write(f"over-classified: {r.over} · same level, other category: {r.same_level_other}\n")
+        if r.by_agreement:
+            parts = [f"{k} agree: {right}/{n} right" for k, (n, right) in r.by_agreement.items()]
+            out.write("accuracy by agreement of the passes: " + " · ".join(parts) + "\n")
+        if r.cached_share is not None:
+            out.write(f"prompt tokens read from Ollama's cache: {r.cached_share:.0%}\n")
         cols = [*names, "(error)"]
         w = max(len(n) for n in [*cols, "expected \\ predicted"]) + 2
         out.write("expected \\ predicted".ljust(w) + "".join(c[: w - 1].rjust(w) for c in cols) + "\n")
@@ -170,10 +189,10 @@ def cmd_eval(settings: Settings, ref: str, models: list[str], passes: int | None
             settings.ollama_url, model, settings.temperature, settings.num_ctx, settings.keep_alive,
             settings.llm_timeout_s,
         )  # fmt: skip
-        clf = Classifier(llm, model, passes or settings.passes, settings.num_ctx)
+        clf = Classifier(llm, model, passes or settings.passes, settings.num_ctx, shuffle=settings.shuffle_categories)
         print(f"evaluating {model} on {len(reference)} notes…", file=sys.stderr)
         try:
-            reports.append(score(model, evaluate(texts, reference, clf, catalog), catalog))
+            reports.append(score(model, evaluate(texts, reference, clf, catalog), catalog, clf.stats))
         except LlmUnavailable as e:
             print(f"{model}: {e}", file=sys.stderr)
     render(reports, catalog, sys.stdout)
