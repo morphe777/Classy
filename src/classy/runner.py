@@ -121,7 +121,12 @@ class Runner:
             categories = self.kura.list_categories()
             index = self.kura.list_index()
         except KuraError as e:
-            raise RunAborted(f"Kura: {e}") from None
+            hint = (
+                " — the token needs the Classement capability, on a Kura that offers list_notes_index"
+                if e.code == "forbidden"
+                else ""
+            )
+            raise RunAborted(f"Kura: {e}{hint}") from None
         except Exception as e:
             raise RunAborted(f"Kura unreachable: {type(e).__name__}") from None
         catalog = Catalog(categories)

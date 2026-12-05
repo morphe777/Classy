@@ -61,6 +61,14 @@ _STD = frozenset(logging.LogRecord("", 0, "", 0, "", (), None).__dict__) | {"mes
 LEVEL_TO_SYSLOG = {logging.DEBUG: 7, logging.INFO: 6, logging.WARNING: 4, logging.ERROR: 3, logging.CRITICAL: 2}
 
 
+def message_of(record: logging.LogRecord) -> str:
+    """Classy's messages are fixed phrases (data goes in allowed fields). Server messages (uvicorn) are
+    formatted with their arguments: they carry addresses and ports, never note content."""
+    if record.name.startswith("uvicorn"):
+        return record.getMessage()
+    return record.msg if isinstance(record.msg, str) else "?"
+
+
 def fields_of(record: logging.LogRecord) -> dict[str, Any]:
     return {k: v for k, v in record.__dict__.items() if k not in _STD and k in ALLOWED_FIELDS}
 
@@ -71,7 +79,7 @@ class JsonFormatter(logging.Formatter):
             "ts": self.formatTime(record, "%Y-%m-%dT%H:%M:%S%z"),
             "level": record.levelname,
             "logger": record.name,
-            "msg": record.msg if isinstance(record.msg, str) else "?",
+            "msg": message_of(record),
             **fields_of(record),
         }
         if record.exc_info and record.exc_info[0] is not None:
@@ -98,7 +106,7 @@ class GelfUdpHandler(logging.Handler):
         msg: dict[str, Any] = {
             "version": "1.1",
             "host": self.hostname,
-            "short_message": record.msg if isinstance(record.msg, str) else "?",
+            "short_message": message_of(record),
             "timestamp": record.created,
             "level": LEVEL_TO_SYSLOG.get(record.levelno, 6),
             "_app": "classy",

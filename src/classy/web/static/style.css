@@ -58,6 +58,9 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
 code { font-family: ui-monospace, Menlo, monospace; }
 @media (max-width: 720px) {
   header.top { flex-wrap: wrap; height: auto; padding: 8px 16px; gap: 8px; }
+  nav { flex-wrap: wrap; gap: 8px 16px; flex-basis: 100%; }
+  td[data-label]::before { content: attr(data-label) ": "; color: var(--muted); font-size: 14px; }
+  td.num { text-align: left; }
   main { padding: 16px; }
   table, thead, tbody, tr, td, th { display: block; }
   thead { display: none; }

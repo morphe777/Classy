@@ -13,9 +13,9 @@
   {% for row in rows %}
     <tr>
       <td class="path">{{ row.path }}</td>
-      <td>{{ row.kura_category or '—' }}</td>
-      <td>{{ row.proposed or '—' }}{% if row.mixed %} <span class="tag warn">split</span>{% endif %}</td>
-      <td class="num">{{ confidence(row) }}</td>
+      <td data-label="Current">{{ row.kura_category or '—' }}</td>
+      <td data-label="Proposal">{{ row.proposed or '—' }}{% if row.mixed %} <span class="tag warn">split</span>{% endif %}</td>
+      <td data-label="Confidence" class="num">{{ confidence(row) }}</td>
       <td>
         {% for m in row.motives %}<span class="tag">{{ motive_text.get(m, m) }}</span> {% endfor %}
         {% if row.reason %}<div class="reason">{{ row.reason }}</div>{% endif %}
@@ -38,9 +38,9 @@
   {% for row in errors %}
     <tr>
       <td class="path">{{ row.path }}</td>
-      <td>{{ row.kura_category or '—' }}</td>
-      <td>{{ row.action }}{% for m in row.motives %} <span class="tag">{{ motive_text.get(m, m) }}</span>{% endfor %}</td>
-      <td>{{ row.classified_at[:16] | replace('T', ' ') }}</td>
+      <td data-label="Current">{{ row.kura_category or '—' }}</td>
+      <td data-label="Error">{{ row.action }}{% for m in row.motives %} <span class="tag">{{ motive_text.get(m, m) }}</span>{% endfor %}</td>
+      <td data-label="Since">{{ row.classified_at[:16] | replace('T', ' ') }}</td>
       <td>{{ actions(row, categories, csrf, '/review') }}</td>
     </tr>
   {% endfor %}

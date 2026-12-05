@@ -26,7 +26,7 @@ class Settings:
     keep_alive: str = "10m"
     llm_timeout_s: float = 300.0
     # Decision
-    threshold: float = 0.67
+    threshold: float = 0.66  # D-19: 2 of 3 passes
     fallback_category: str = ""  # empty = most sensitive active category
     # Scheduling
     cron: str = "0 3 * * *"

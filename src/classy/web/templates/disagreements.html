@@ -12,9 +12,9 @@
   {% for row in rows %}
     <tr>
       <td class="path">{{ row.path }}</td>
-      <td>{{ row.kura_category or '—' }}</td>
-      <td>{{ row.proposed }}{% if row.mixed %} <span class="tag warn">split</span>{% endif %}</td>
-      <td class="num">{{ confidence(row) }}</td>
+      <td data-label="Yours">{{ row.kura_category or '—' }}</td>
+      <td data-label="Proposal">{{ row.proposed }}{% if row.mixed %} <span class="tag warn">split</span>{% endif %}</td>
+      <td data-label="Confidence" class="num">{{ confidence(row) }}</td>
       <td>{% if row.reason %}<div class="reason">{{ row.reason }}</div>{% endif %}</td>
       <td>{{ actions(row, categories, csrf, '/disagreements') }}</td>
     </tr>

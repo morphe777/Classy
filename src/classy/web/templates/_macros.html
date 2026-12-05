@@ -31,5 +31,5 @@
 {%- endmacro %}
 
 {% macro confidence(row) -%}
-{% if row.confidence is not none %}<span title="{% for k, v in row.votes.items() %}{{ k }}: {{ v }} {% endfor %}">{{ (row.confidence * 100) | round | int }} %</span>{% else %}—{% endif %}
+{% if row.confidence is not none and row.votes %}<span title="{% for k, v in row.votes.items() %}{{ k }}: {{ v }} {% endfor %}">{{ row.votes.get(row.proposed, 0) }}/{{ row.votes.values() | sum }}</span>{% elif row.confidence is not none %}{{ (row.confidence * 100) | round | int }} %{% else %}—{% endif %}
 {%- endmacro %}
