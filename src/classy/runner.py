@@ -14,7 +14,7 @@ from typing import Any
 
 from classy.alerts import AlertPort, run_failed_message, run_summary_message
 from classy.classifier import Classifier, render_note
-from classy.db import Database, NoteRow
+from classy.db import Database, NoteRow, RunningError
 from classy.domain.categories import Catalog, Category, most_sensitive
 from classy.domain.decision import Current, Decision, Motive, Proposal, Status, decide
 from classy.domain.sync import IndexItem, plan
@@ -77,18 +77,24 @@ class Runner:
     # -- entry points -------------------------------------------------------------------
     def start(self, kind: str) -> int:
         """Start a run in a background thread. RunBusy if one is running."""
-        if not self._lock.acquire(blocking=False):
-            raise RunBusy
-        run_id = self.db.start_run(kind, self._ts())
+        run_id = self._begin(kind)
         threading.Thread(target=self._guarded, args=(run_id, kind), name=f"run-{run_id}", daemon=True).start()
         return run_id
 
     def run(self, kind: str, alert_failure: bool = True) -> RunResult:
         """Run in the calling thread (CLI, scheduler, tests). RunBusy if one is running."""
+        run_id = self._begin(kind)
+        return self._guarded(run_id, kind, alert_failure)
+
+    def _begin(self, kind: str) -> int:
+        """Thread lock (this process) + 'running' row (other processes, e.g. `classy run` in the console)."""
         if not self._lock.acquire(blocking=False):
             raise RunBusy
-        run_id = self.db.start_run(kind, self._ts())
-        return self._guarded(run_id, kind, alert_failure)
+        try:
+            return self.db.start_run(kind, self._ts())
+        except RunningError:
+            self._lock.release()
+            raise RunBusy from None
 
     def _guarded(self, run_id: int, kind: str, alert_failure: bool = True) -> RunResult:
         self.current_run = run_id

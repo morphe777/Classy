@@ -230,3 +230,11 @@ def test_kura_metadata_keys_never_reach_the_llm(env):
     kura.notes = {"a.md": FakeNote("body", frontmatter={"title": "T", "kura_category": "Health"})}
     runner.run("manual")
     assert "title" in seen[0] and "kura_category" not in seen[0]
+
+
+def test_one_run_at_a_time_across_processes(env, tmp_path):
+    db, kura, llm, _, runner = env
+    db.start_run("manual", "2026-12-31T23:00:00+01:00")  # another process is running
+    with pytest.raises(RunBusy):
+        runner.run("manual")
+    assert not runner.busy  # the thread lock was released

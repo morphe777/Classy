@@ -50,6 +50,10 @@ CREATE TABLE IF NOT EXISTS meta (
 """
 
 
+class RunningError(Exception):
+    """A run is already in progress (one run at a time, across processes)."""
+
+
 @dataclass(frozen=True)
 class NoteRow:
     path: str
@@ -204,7 +208,10 @@ class Database:
 
     # -- runs -------------------------------------------------------------------------------
     def start_run(self, kind: str, started_at: str) -> int:
+        """Atomic: refused (RunningError) if a run is already 'running', even from another process."""
         with self.tx() as c:
+            if c.execute("SELECT 1 FROM runs WHERE status = 'running' LIMIT 1").fetchone():
+                raise RunningError
             cur = c.execute("INSERT INTO runs(kind, started_at, status) VALUES (?, ?, 'running')", (kind, started_at))
             return int(cur.lastrowid or 0)
 
