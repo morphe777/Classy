@@ -33,7 +33,7 @@ suivant ne refait que le reste. Les règles et leurs raisons sont dans `docs/DEC
 
 ## Prérequis côté Kura
 
-- Kura **0.6.0** ou plus (outils `list_notes_index` et `set_classification`).
+- Kura **0.6.1** ou plus (outils `list_notes_index` et `set_classification` ; la 0.6.0 laisse l'empreinte vide dans l'index après la migration, contournement : `kura index rebuild`).
 - Un jeton dédié à Classy, avec un rôle qui n'a que la capacité **Classement**. Kura lui donne la lecture
   de toutes les catégories et de « Non classée », rien d'autre (Kura refuse un rôle ou un jeton mixte).
 - Quotas du jeton : un run coûte environ 1 lecture + au plus 1 écriture par note à classer, plus
