@@ -36,19 +36,21 @@ class SyncPlan:
 
 
 def plan(index: list[IndexItem], known: dict[str, Known], reclassify_all: bool = False) -> SyncPlan:
-    """S1 new or changed → classify; S2 same hash under a vanished path → rename, no LLM; S3 vanished → purge."""
+    """S1 new or changed → classify; S2 same hash under a vanished path → rename, no LLM; S3 vanished → purge;
+    S4 an index entry without hash is always classified and never matched as a rename."""
     out = SyncPlan()
     in_index = {i.path for i in index}
     vanished = {p: k for p, k in known.items() if p not in in_index}
     # S2: hash → vanished path(s), first in path order wins (determinism).
     by_hash: dict[str, list[str]] = {}
     for p in sorted(vanished):
-        by_hash.setdefault(vanished[p].hash, []).append(p)
+        if vanished[p].hash:
+            by_hash.setdefault(vanished[p].hash, []).append(p)
 
     for item in sorted(index, key=lambda i: i.path):
         k = known.get(item.path)
         if k is None:
-            olds = by_hash.get(item.hash)
+            olds = by_hash.get(item.hash) if item.hash else None
             if olds:
                 old = olds.pop(0)
                 del vanished[old]
@@ -72,7 +74,8 @@ def plan(index: list[IndexItem], known: dict[str, Known], reclassify_all: bool =
 def _needs_classification(item: IndexItem, k: Known) -> bool:
     """D-07: hash changed, Kura flags it, category or source changed in Kura, or last pass failed."""
     return (
-        item.hash != k.hash
+        not item.hash  # S4: no fingerprint in the index → cannot know it is unchanged
+        or item.hash != k.hash
         or item.to_classify
         or (item.category or "").lower() != (k.category or "").lower()
         or item.class_source != k.class_source

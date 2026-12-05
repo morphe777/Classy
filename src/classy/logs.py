@@ -47,6 +47,7 @@ ALLOWED_FIELDS = frozenset(
         "stat_renamed",
         "stat_purged",
         "stat_unchanged",
+        "stat_no_hash",
         "stat_done",
         "stat_written",
         "stat_ok",

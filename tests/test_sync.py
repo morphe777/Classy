@@ -87,3 +87,13 @@ def test_S3_vanished_note_is_purged():
 def test_S3_empty_index_and_base():
     p = plan([], {})
     assert (p.to_classify, p.renames, p.purges, p.unchanged) == ([], [], [], 0)
+
+
+def test_S4_index_without_hash_is_always_classified():
+    p = plan([item("a.md", h="")], {"a.md": known("a.md", h="")})
+    assert [i.path for i in p.to_classify] == ["a.md"]
+
+
+def test_S4_index_without_hash_is_never_a_rename():
+    p = plan([item("new.md", h="")], {"old.md": known("old.md", h="")})
+    assert p.renames == [] and p.purges == ["old.md"] and len(p.to_classify) == 1

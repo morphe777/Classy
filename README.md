@@ -33,9 +33,9 @@ suivant ne refait que le reste. Les règles et leurs raisons sont dans `docs/DEC
 
 ## Prérequis côté Kura
 
-- Une version de Kura qui offre `list_notes_index` et `set_classification`.
-- Un jeton pour Classy avec un rôle : lecture + écriture sur **toutes** les catégories **et « Non classée »**,
-  capacité **Classement**.
+- Kura **0.6.0** ou plus (outils `list_notes_index` et `set_classification`).
+- Un jeton dédié à Classy, avec un rôle qui n'a que la capacité **Classement**. Kura lui donne la lecture
+  de toutes les catégories et de « Non classée », rien d'autre (Kura refuse un rôle ou un jeton mixte).
 - Quotas du jeton : un run coûte environ 1 lecture + au plus 1 écriture par note à classer, plus
   l'index. Avec 2 000 requêtes par jour, un *Reclassify all* d'un gros vault s'arrête en
   `incomplete` et se termine aux runs suivants. Pour aller plus vite, relever le quota du jeton.

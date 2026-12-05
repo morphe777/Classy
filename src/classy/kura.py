@@ -175,7 +175,7 @@ class KuraClient:
                 items.append(
                     IndexItem(
                         path=str(i["path"]),
-                        hash=str(i["hash"]),
+                        hash=str(i.get("hash") or ""),  # "" = Kura has no fingerprint yet (index not rebuilt)
                         category=i.get("category") or None,
                         class_source=i.get("class_source") or None,
                         to_classify=bool(i.get("to_classify")),

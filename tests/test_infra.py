@@ -66,6 +66,7 @@ def test_kura_list_index_follows_cursor():
         )
     )
     items = c.list_index()
+    assert items[0].hash == "h"
     assert [i.path for i in items] == ["a.md", "b.md"] and items[1].class_source == "human" and items[0].to_classify
 
 
@@ -283,3 +284,12 @@ def test_telegram_sends_to_bot_api():
 def test_catalog_effective_follows_replacement(catalog):
     assert catalog.effective("oldprivate").name == "Personal" and catalog.effective("nope") is None
     assert [c.name for c in catalog.active] == [c.name for c in CATS if not c.replaced_by]
+
+
+def test_kura_index_null_hash_becomes_empty_not_the_string_none():
+    page = {
+        "items": [{"path": "a.md", "hash": None, "category": None, "class_source": None, "to_classify": True}],
+        "next_cursor": None,
+    }
+    c, _ = kura_with(lambda b: httpx.Response(200, json={"jsonrpc": "2.0", "id": b["id"], "result": rpc_result(page)}))
+    assert c.list_index()[0].hash == ""

@@ -144,8 +144,13 @@ class Runner:
             "renamed": len(p.renames),
             "purged": len(p.purges),
             "unchanged": p.unchanged,
+            "no_hash": sum(1 for i in index if not i.hash),
             "done": 0,
         }
+        if self.progress["no_hash"]:
+            log.warning(
+                "kura index without hash: run 'kura index rebuild'", extra={"stat_no_hash": self.progress["no_hash"]}
+            )
         self.db.update_run_stats(run_id, self.progress)
         for item in p.to_classify:
             outcome = self._process(item, catalog, fallback)
