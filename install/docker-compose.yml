@@ -1,0 +1,55 @@
+# Classy — example stack for Docker (copy into the "stacks" repository and adapt).
+# Image arm64 (Docker host) on Docker Hub. FIXED version, never "latest":
+# update = change the version here; roll back = put the previous one back.
+#
+# Stack variables (Docker › Environment variables): see stack.env.example.
+# Secrets (Kura token, Telegram bot token) go in the Docker variables only, never in Git.
+name: classy
+services:
+  classy:
+    image: morphe777/classy:0.1.0
+    platform: linux/arm64
+    container_name: classy
+    restart: unless-stopped
+    ports:
+      # Web UI, published for the reverse proxy only (never 0.0.0.0).
+      - "${CLASSY_BIND_IP}:4580:8080"
+    extra_hosts:
+      # Docker Desktop for Mac already resolves host.docker.internal; harmless elsewhere.
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - classy-data:/data
+      - type: bind
+        source: ${CLASSY_CONFIG_DIR}   # holds ca.pem (private CA of the Kura certificate), read only
+        target: /config
+        read_only: true
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    cpus: 0.5
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+    environment:
+      TZ: Europe/Paris
+      CLASSY_KURA_URL: ${CLASSY_KURA_URL}
+      CLASSY_KURA_TOKEN: ${CLASSY_KURA_TOKEN}
+      CLASSY_KURA_CA_FILE: /config/ca.pem
+      CLASSY_OLLAMA_URL: http://host.docker.internal:11434
+      CLASSY_MODEL: ${CLASSY_MODEL:-qwen3.5:4b}
+      CLASSY_PASSES: ${CLASSY_PASSES:-3}
+      CLASSY_TEMPERATURE: ${CLASSY_TEMPERATURE:-0.2}
+      CLASSY_NUM_CTX: ${CLASSY_NUM_CTX:-8192}
+      CLASSY_KEEP_ALIVE: ${CLASSY_KEEP_ALIVE:-10m}
+      CLASSY_THRESHOLD: ${CLASSY_THRESHOLD:-0.66}
+      CLASSY_FALLBACK_CATEGORY: ${CLASSY_FALLBACK_CATEGORY:-}
+      CLASSY_CRON: ${CLASSY_CRON:-0 3 * * *}
+      CLASSY_TELEGRAM_BOT_TOKEN: ${CLASSY_TELEGRAM_BOT_TOKEN:-}
+      CLASSY_TELEGRAM_CHAT_ID: ${CLASSY_TELEGRAM_CHAT_ID:-}
+      CLASSY_PUBLIC_URL: ${CLASSY_PUBLIC_URL:-}
+      CLASSY_GELF_HOST: ${CLASSY_GELF_HOST:-}
+      CLASSY_GELF_PORT: ${CLASSY_GELF_PORT:-12201}
+volumes:
+  classy-data:
