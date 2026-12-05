@@ -6,8 +6,8 @@ UV ?= uv
 check: lint typecheck test
 
 lint:
-	$(UV) run ruff check src tests
-	$(UV) run ruff format --check src tests
+	$(UV) run ruff check src tests tools
+	$(UV) run ruff format --check src tests tools
 
 typecheck:
 	$(UV) run mypy src
