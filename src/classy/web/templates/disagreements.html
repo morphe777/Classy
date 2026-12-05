@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% from "_macros.html" import actions, confidence %}
+{% set active = 'disagreements' %}
+{% block title %}Disagreements{% endblock %}
+{% block content %}
+<h1>Disagreements with your classifications</h1>
+<p class="hint">Classy never overwrites your classification. Keep yours, or accept the proposal.</p>
+{% if rows %}
+<table>
+  <thead><tr><th>Note</th><th>Yours</th><th>Proposal</th><th class="num">Confidence</th><th>Why</th><th>Actions</th></tr></thead>
+  <tbody>
+  {% for row in rows %}
+    <tr>
+      <td class="path">{{ row.path }}</td>
+      <td>{{ row.kura_category or '—' }}</td>
+      <td>{{ row.proposed }}{% if row.mixed %} <span class="tag warn">split</span>{% endif %}</td>
+      <td class="num">{{ confidence(row) }}</td>
+      <td>{% if row.reason %}<div class="reason">{{ row.reason }}</div>{% endif %}</td>
+      <td>{{ actions(row, categories, csrf, '/disagreements') }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="empty">No disagreement.</p>
+{% endif %}
+{% endblock %}

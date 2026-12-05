@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from classy.domain.categories import Category
 from classy.domain.sync import Known
 
 SCHEMA = """
@@ -124,6 +125,11 @@ class Database:
                 "INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                 (key, value),
             )
+
+    def catalog(self) -> list[Category]:
+        """Kura categories as of the last run (empty before the first run)."""
+        raw = self.get_meta("catalog")
+        return [Category(**c) for c in json.loads(raw)] if raw else []
 
     # -- notes ------------------------------------------------------------------------------
     def known(self) -> dict[str, Known]:

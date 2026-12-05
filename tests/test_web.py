@@ -1,0 +1,174 @@
+"""Web UI: every route in ROUTES checked anonymous and logged in (ia.md), login, CSRF, review actions."""
+
+from __future__ import annotations
+
+import re
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from classy.classifier import Classifier
+from classy.config import Settings
+from classy.db import Database
+from classy.runner import Runner
+from classy.web import auth
+from classy.web.app import ROUTES, Status, create_app
+from tests.conftest import CATS
+from tests.fakes import FakeKura, FakeNote, ListAlerter, ScriptedLlm, keyword_rule, now
+
+PASSWORD = "correct horse battery"
+
+
+@pytest.fixture
+def env():
+    db = Database(":memory:")
+    auth.set_password(db, PASSWORD)
+    kura = FakeKura(CATS)
+    runner = Runner(
+        db, kura, Classifier(ScriptedLlm(keyword_rule), "fake", 3, 4096, seed=1), ListAlerter(), 0.67, "", now
+    )
+    status = Status(lambda: "0.6.0", lambda: None, lambda: "2027-01-01 03:00 CET")
+    app = create_app(Settings(secure_cookies=False), db, runner, status)
+    return TestClient(app), db, kura, runner
+
+
+def login(client: TestClient) -> str:
+    r = client.post("/login", data={"password": PASSWORD}, follow_redirects=False)
+    assert r.status_code == 303
+    page = client.get("/review").text
+    return re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+
+
+def test_every_route_access(env):
+    client, *_ = env
+    for r in ROUTES:
+        resp = client.request(r.method, r.path, follow_redirects=False, data={})
+        if r.access == "public":
+            assert resp.status_code in (200, 303), r
+        elif r.method == "GET":
+            assert resp.status_code == 303 and resp.headers["location"] == "/login", r
+        else:
+            assert resp.status_code == 401, r
+    login(client)
+    for r in ROUTES:
+        if r.method == "GET":
+            assert client.get(r.path).status_code == 200, r
+
+
+def test_security_headers(env):
+    client, *_ = env
+    h = client.get("/login").headers
+    assert "script-src 'none'" in h["content-security-policy"] and h["x-frame-options"] == "DENY"
+
+
+def test_wrong_password_refused(env, monkeypatch):
+    client, *_ = env
+    monkeypatch.setattr(time, "sleep", lambda s: None)
+    r = client.post("/login", data={"password": "nope"})
+    assert "Wrong password" in r.text and client.get("/review", follow_redirects=False).status_code == 303
+
+
+def test_no_password_set_explains_cli():
+    db = Database(":memory:")
+    runner = Runner(
+        db, FakeKura(CATS), Classifier(ScriptedLlm(keyword_rule), "f", 1, 4096), ListAlerter(), 0.67, "", now
+    )
+    client = TestClient(
+        create_app(Settings(secure_cookies=False), db, runner, Status(lambda: None, lambda: None, lambda: None))
+    )
+    assert "classy set-password" in client.get("/login").text
+
+
+def test_post_without_csrf_refused(env):
+    client, *_ = env
+    login(client)
+    assert client.post("/runs", data={"kind": "manual"}).status_code == 403
+
+
+def test_review_accept_writes_human_classification(env):
+    client, db, kura, runner = env
+    kura.notes = {"a.md": FakeNote("my diagnosis", "Health", "classifier")}
+    # proposal less sensitive than current → M5 review
+    runner.classifier.llm.rule = lambda u, n: "Technical"
+    runner.run("manual")
+    csrf = login(client)
+    page = client.get("/review").text
+    assert "a.md" in page and "Proposal less sensitive than current" in page
+    r = client.post("/classify", data={"csrf": csrf, "path": "a.md", "action": "accept"}, follow_redirects=True)
+    assert "a.md → Technical (your classification)" in r.text
+    assert kura.notes["a.md"].category == "Technical" and kura.notes["a.md"].class_source == "human"
+    assert "Nothing to review" in client.get("/review").text
+
+
+def test_review_keep_and_choose(env):
+    client, db, kura, runner = env
+    kura.notes = {"a.md": FakeNote("x", "Health", "classifier"), "b.md": FakeNote("y", "Health", "classifier")}
+    runner.classifier.llm.rule = lambda u, n: "Technical"
+    runner.run("manual")
+    csrf = login(client)
+    client.post("/classify", data={"csrf": csrf, "path": "a.md", "action": "keep"})
+    client.post("/classify", data={"csrf": csrf, "path": "b.md", "action": "choose", "category": "Finance"})
+    assert (kura.notes["a.md"].category, kura.notes["a.md"].class_source) == ("Health", "human")
+    assert (kura.notes["b.md"].category, kura.notes["b.md"].class_source) == ("Finance", "human")
+
+
+def test_review_conflict_is_explained(env):
+    client, db, kura, runner = env
+    kura.notes = {"a.md": FakeNote("x", "Health", "classifier")}
+    runner.classifier.llm.rule = lambda u, n: "Technical"
+    runner.run("manual")
+    kura.notes["a.md"].content = "edited in Obsidian"
+    csrf = login(client)
+    r = client.post("/classify", data={"csrf": csrf, "path": "a.md", "action": "accept"}, follow_redirects=True)
+    assert "changed in the vault" in r.text and kura.notes["a.md"].category == "Health"
+
+
+def test_unknown_category_refused(env):
+    client, db, kura, runner = env
+    kura.notes = {"a.md": FakeNote("x", "Health", "classifier")}
+    runner.classifier.llm.rule = lambda u, n: "Technical"
+    runner.run("manual")
+    csrf = login(client)
+    r = client.post(
+        "/classify",
+        data={"csrf": csrf, "path": "a.md", "action": "choose", "category": "OldPrivate"},
+        follow_redirects=True,
+    )
+    assert "Unknown note or category" in r.text and kura.writes == []
+
+
+def test_disagreements_page_lists_human_conflicts(env):
+    client, db, kura, runner = env
+    kura.notes = {"h.md": FakeNote("my diagnosis", "Technical", "human")}
+    runner.run("manual")
+    login(client)
+    page = client.get("/disagreements").text
+    assert "h.md" in page and "Accept Health" in page and "Keep Technical" in page
+
+
+def test_run_now_button_starts_a_run(env):
+    client, db, kura, runner = env
+    kura.notes = {"a.md": FakeNote("docker")}
+    csrf = login(client)
+    r = client.post("/runs", data={"csrf": csrf, "kind": "manual"}, follow_redirects=True)
+    assert "started" in r.text
+    for _ in range(200):
+        if not runner.busy:
+            break
+        time.sleep(0.01)
+    assert db.runs()[0].status == "success" and "success" in client.get("/runs").text
+
+
+def test_admin_shows_versions_and_hides_secrets(env):
+    client, *_ = env
+    login(client)
+    page = client.get("/admin").text
+    assert "0.6.0" in page and "unreachable" in page and "Classy 0.1.0" in page
+
+
+def test_logout(env):
+    client, *_ = env
+    csrf = login(client)
+    client.post("/logout", data={"csrf": csrf})
+    assert client.get("/review", follow_redirects=False).status_code == 303

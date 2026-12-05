@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import threading
 import time
@@ -82,14 +83,14 @@ class Runner:
         threading.Thread(target=self._guarded, args=(run_id, kind), name=f"run-{run_id}", daemon=True).start()
         return run_id
 
-    def run(self, kind: str) -> RunResult:
+    def run(self, kind: str, alert_failure: bool = True) -> RunResult:
         """Run in the calling thread (CLI, scheduler, tests). RunBusy if one is running."""
         if not self._lock.acquire(blocking=False):
             raise RunBusy
         run_id = self.db.start_run(kind, self._ts())
-        return self._guarded(run_id, kind)
+        return self._guarded(run_id, kind, alert_failure)
 
-    def _guarded(self, run_id: int, kind: str) -> RunResult:
+    def _guarded(self, run_id: int, kind: str, alert_failure: bool = True) -> RunResult:
         self.current_run = run_id
         self.progress = {}
         stats: dict[str, Any] = {}
@@ -111,18 +112,20 @@ class Runner:
             self.current_run = None
             self._lock.release()
         log.info("run ended", extra={"run_id": run_id, "status": status, **_flat(stats)})
-        self._send_alerts(run_id, kind, status, stats, error)
+        self._send_alerts(run_id, kind, status, stats, error, alert_failure)
         return RunResult(run_id, status, stats, error)
 
     # -- the run --------------------------------------------------------------------------
     def _execute(self, run_id: int, reclassify_all: bool) -> dict[str, Any]:
         try:
-            catalog = Catalog(self.kura.list_categories())
+            categories = self.kura.list_categories()
             index = self.kura.list_index()
         except KuraError as e:
             raise RunAborted(f"Kura: {e}") from None
         except Exception as e:
             raise RunAborted(f"Kura unreachable: {type(e).__name__}") from None
+        catalog = Catalog(categories)
+        self.db.set_meta("catalog", json.dumps([c.__dict__ for c in categories]))  # for the review UI
         fallback = self._fallback(catalog)
 
         p = plan(index, self.db.known(), reclassify_all)
@@ -296,9 +299,11 @@ class Runner:
         log.info("human classification", extra={"path": path, "category": canon})
 
     # -- alerts (D-12) ----------------------------------------------------------------------
-    def _send_alerts(self, run_id: int, kind: str, status: str, stats: dict[str, Any], error: str | None) -> None:
+    def _send_alerts(
+        self, run_id: int, kind: str, status: str, stats: dict[str, Any], error: str | None, alert_failure: bool
+    ) -> None:
         try:
-            if status in ("failed", "incomplete"):
+            if status in ("failed", "incomplete") and alert_failure:
                 self.alerts.send(run_failed_message(run_id, kind, status, error))
             fresh = [r for r in self.db.notes_by_status(*ALERT_STATUSES) if not r.alerted]
             if fresh:
