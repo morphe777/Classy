@@ -167,46 +167,37 @@ class Settings:
 # -- the form ----------------------------------------------------------------------------------
 @dataclass(frozen=True)
 class Field:
+    """One setting of the Administration form; its help text is in classy.web.help (one source)."""
+
     name: str
     label: str
     group: str
     kind: str  # text, int, float, bool, secret, pem, model, category, choice, schedules
-    help: str = ""
     choices: tuple[str, ...] = ()
 
 
 GROUPS = ("Kura", "Ollama", "Classification", "Schedule", "Alerts", "Logs")
 
 FIELDS: tuple[Field, ...] = (
-    Field("kura_url", "Kura URL", "Kura", "text", "MCP endpoint, e.g. https://kura.example.test/mcp"),
-    Field("kura_token", "Kura token", "Kura", "secret", "Classy's own token, with the Classement capability"),
-    Field(
-        "kura_ca_pem", "Private CA (PEM)", "Kura", "pem", "Certificate of the CA that signs Kura's; empty = public CAs"
-    ),
-    Field("ollama_url", "Ollama URL", "Ollama", "text", "From the container: http://host.docker.internal:11434"),
-    Field("model", "Model", "Ollama", "model", "Installed in Ollama"),
-    Field("passes", "Passes per note", "Ollama", "int", "The passes vote: 3 means 2 of 3 can carry it"),
-    Field("temperature", "Temperature", "Ollama", "float", "0 to 2"),
-    Field("num_ctx", "Context (num_ctx)", "Ollama", "int", "Tokens; longer notes are split"),
-    Field("keep_alive", "Keep alive", "Ollama", "text", "How long Ollama keeps the model loaded, e.g. 10m"),
+    Field("kura_url", "Kura URL", "Kura", "text"),
+    Field("kura_token", "Kura token", "Kura", "secret"),
+    Field("kura_ca_pem", "Private CA (PEM)", "Kura", "pem"),
+    Field("ollama_url", "Ollama URL", "Ollama", "text"),
+    Field("model", "Model", "Ollama", "model"),
+    Field("passes", "Passes per note", "Ollama", "int"),
+    Field("temperature", "Temperature", "Ollama", "float"),
+    Field("num_ctx", "Context (num_ctx)", "Ollama", "int"),
+    Field("keep_alive", "Keep alive", "Ollama", "text"),
     Field("llm_timeout_s", "Timeout per call (s)", "Ollama", "float"),
-    Field("shuffle_categories", "Shuffle categories", "Ollama", "bool", "Each pass; turns off Ollama's prefix cache"),
-    Field("threshold", "Confidence threshold", "Classification", "float", "Share of passes that agree, 0.66 = 2 of 3"),
-    Field(
-        "fallback_category", "Fallback category", "Classification", "category", "Written when unsure and no category"
-    ),
-    Field(
-        "schedules",
-        "Schedules (cron)",
-        "Schedule",
-        "schedules",
-        "Tick the ones that start runs; empty a line to remove it. e.g. 0 3 * * * = every day at 03:00",
-    ),
-    Field("tz", "Time zone", "Schedule", "text", "e.g. Europe/Paris"),
-    Field("telegram_bot_token", "Telegram bot token", "Alerts", "secret", "Empty = alerts in the logs only"),
+    Field("shuffle_categories", "Shuffle categories", "Ollama", "bool"),
+    Field("threshold", "Confidence threshold", "Classification", "float"),
+    Field("fallback_category", "Fallback category", "Classification", "category"),
+    Field("schedules", "Schedules (cron)", "Schedule", "schedules"),
+    Field("tz", "Time zone", "Schedule", "text"),
+    Field("telegram_bot_token", "Telegram bot token", "Alerts", "secret"),
     Field("telegram_chat_id", "Telegram chat id", "Alerts", "text"),
-    Field("public_url", "Classy public URL", "Alerts", "text", "Link to the review in alerts"),
-    Field("gelf_host", "Graylog host", "Logs", "text", "GELF over UDP; empty = stdout only"),
+    Field("public_url", "Classy public URL", "Alerts", "text"),
+    Field("gelf_host", "Graylog host", "Logs", "text"),
     Field("gelf_port", "Graylog port", "Logs", "int"),
     Field("log_level", "Log level", "Logs", "choice", choices=LOG_LEVELS),
 )

@@ -12,6 +12,7 @@ from classy import __version__
 from classy.classifier import Classifier
 from classy.config import Boot, Settings, SettingsStore
 from classy.db import Database
+from classy.llm import ModelInfo
 from classy.runner import Runner
 from classy.web import auth
 from classy.web.app import ROUTES, Status, create_app
@@ -33,7 +34,10 @@ def saved():
 @pytest.fixture
 def status():
     return Status(
-        lambda: ("0.6.0", None), lambda: None, lambda: "2027-01-01 03:00 CET", lambda: ["qwen3.5:4b", "qwen3.5:9b"]
+        lambda: ("0.6.0", None),
+        lambda: None,
+        lambda: "2027-01-01 03:00 CET",
+        lambda: [ModelInfo("qwen3.5:4b", "4.7B", "Q4_K_M", 3.4), ModelInfo("qwen3.5:9b", "9.7B", "Q4_K_M", 6.6)],
     )
 
 
@@ -219,14 +223,17 @@ def test_admin_shows_versions_and_hides_secrets(env):
     page = client.get("/admin").text
     assert "0.6.0" in page and "unreachable" in page and f"Classy {__version__}" in page
     assert "kura_secret_token" not in page and "Set: leave empty to keep" in page
-    assert '<option value="qwen3.5:9b">' in page  # models installed in Ollama
+    assert '<option value="qwen3.5:9b" >qwen3.5:9b — 9.7B · Q4_K_M · 6.6 GB</option>' in page  # U5: from Ollama
 
 
 def admin_form(client: TestClient, csrf: str, **over: str) -> dict[str, str]:
     """The form as the browser sends it: current values, secrets empty, unchecked boxes absent."""
     page = client.get("/admin").text
     form = dict(re.findall(r'<input id="(\w+)" name="\1" value="([^"]*)"', page))
-    form.update(re.findall(r'<select id="(\w+)" name="\1">.*?<option selected>([^<]*)<', page, re.S))
+    for name, body in re.findall(r'<select id="(\w+)" name="\1">(.*?)</select>', page, re.S):
+        opt = re.search(r'<option( value="([^"]*)")?\s*selected\s*>([^<]*)<', body)
+        if opt:
+            form[name] = opt.group(2) if opt.group(1) else opt.group(3)
     return {**form, "csrf": csrf, **over}
 
 
@@ -271,14 +278,17 @@ def test_admin_explains_why_kura_is_unreachable(env, status):
     assert "unreachable" in page and "token refused (HTTP 401/403)" in page
 
 
-def test_d26_test_alert(env):
+def test_u8_test_alert_uses_the_form_values_and_saves_nothing(env, status):
     client, db, *_ = env
+    sent = []
+    status.send_test_alert = sent.append
     csrf = login(client)
-    r = client.post("/admin/test-alert", data={"csrf": csrf}, follow_redirects=True)
-    assert "No Telegram bot set" in r.text
-    SettingsStore(db).save(Settings(**{**CONFIGURED.__dict__, "telegram_bot_token": "b", "telegram_chat_id": "1"}))
-    r = client.post("/admin/test-alert", data={"csrf": csrf}, follow_redirects=True)
-    assert "Test alert sent" in r.text
+    r = client.post("/admin/test-alert", data=admin_form(client, csrf), follow_redirects=True)
+    assert "No Telegram bot set" in r.text and sent == []
+    form = admin_form(client, csrf, telegram_bot_token="b0t", telegram_chat_id="42")
+    r = client.post("/admin/test-alert", data=form, follow_redirects=True)
+    assert "Test alert sent" in r.text and (sent[0].telegram_bot_token, sent[0].telegram_chat_id) == ("b0t", "42")
+    assert SettingsStore(db).get().telegram_bot_token == ""  # not saved
 
 
 def test_logout(env):
@@ -296,3 +306,83 @@ def test_icons_are_served_without_login(env):
         assert f'href="{path}"' in page or f'src="{path}"' in page
         r = client.get(path)
         assert r.status_code == 200 and r.headers["content-type"].startswith(kind), path
+
+
+# -- 0.4.0 interface ---------------------------------------------------------------------------
+def test_u1_theme_cycles_auto_light_dark_and_is_kept_in_a_cookie(env):
+    client, *_ = env
+    assert "data-theme" not in client.get("/login").text.split(">", 2)[1]  # auto: follows the system
+    for expected in ("light", "dark", "auto"):
+        r = client.post("/theme", data={"back": "/login"}, follow_redirects=False)
+        assert r.headers["location"] == "/login" and client.cookies.get("classy_theme") == expected
+    client.post("/theme", data={"back": "/login"})
+    assert '<html lang="en" data-theme="light">' in client.get("/login").text
+    r = client.post("/theme", data={"back": "//evil.example/x"}, follow_redirects=False)
+    assert r.headers["location"] == "/"  # never off-site
+
+
+def test_u3_every_setting_and_group_has_formatted_help(env):
+    from classy.config import FIELDS, GROUPS
+    from classy.web.help import HELP, render
+
+    assert {f.name for f in FIELDS} | {f"group:{g}" for g in GROUPS} == set(HELP)
+    html = str(render("schedules"))
+    assert '<span class="li"><code>0 3 * * *</code> = every day at 03:00</span>' in html
+    assert "<strong>10</strong>" in html and "<em>" in html
+    client, *_ = env
+    login(client)
+    page = client.get("/admin").text
+    assert page.count('class="info" tabindex="-1"') == len(FIELDS) + len(GROUPS)  # TAB skips them
+
+
+def test_u3_help_escapes_html():
+    from classy.web import help as h
+
+    h.HELP["__t"] = "<b>x</b> **y**"
+    try:
+        assert str(h.render("__t")) == '<span class="p">&lt;b&gt;x&lt;/b&gt; <strong>y</strong></span>'
+    finally:
+        del h.HELP["__t"]
+
+
+def test_u4_kura_group_folds_once_kura_answers(env, status):
+    client, *_ = env
+    login(client)
+    assert (
+        '<details class="group" >\n    <summary>\n      <span class="legend">Kura</span>' in client.get("/admin").text
+    )
+    status.kura_check = lambda: (None, "timeout")
+    assert (
+        '<details class="group" open>\n    <summary>\n      <span class="legend">Kura</span>'
+        in client.get("/admin").text
+    )
+
+
+def test_u5_no_model_list_when_ollama_is_silent(env, status):
+    client, *_ = env
+    status.ollama_models = list
+    login(client)
+    page = client.get("/admin").text
+    assert '<input id="model" name="model" value="qwen3.5:4b"' in page and "type the name" in page
+
+
+def test_u6_context_above_the_model_maximum_is_refused(env, status):
+    client, db, *_ = env
+    status.max_context = lambda model: 32768 if model == "qwen3.5:4b" else None
+    csrf = login(client)
+    assert "Model maximum: 32 768" in client.get("/admin").text
+    r = client.post("/admin", data=admin_form(client, csrf, num_ctx="65536"))
+    assert r.status_code == 400 and "at most 32768 for qwen3.5:4b" in r.text
+    assert SettingsStore(db).get().num_ctx == 16384
+
+
+def test_h1_home_tiles_link_to_their_pages(env):
+    client, db, kura, runner = env
+    kura.notes = {"a.md": FakeNote("x", "Health", "classifier"), "b.md": FakeNote("docker")}
+    runner.classifier.llm.rule = lambda u, n: "Technical"
+    runner.run("manual")
+    login(client)
+    page = client.get("/").text
+    assert 'href="/review#errors"' in page and 'href="/review"' in page
+    assert "Notes by category in Kura" in page and "Agreement of the passes" in page
+    assert client.get("/review").text.count('id="errors"') == 1

@@ -472,3 +472,24 @@ def test_R1_ollama_read_timeout_is_a_note_error_connect_failure_stops():
         with pytest.raises(LlmUnavailable) as e:
             raising(exc).chat("s", "u", {}, 1)
         assert not isinstance(e.value, LlmTimeout)
+
+
+def test_u5_u6_ollama_models_and_context():
+    def h(request):
+        if request.url.path == "/api/tags":
+            return httpx.Response(200, json={"models": [
+                {"name": "qwen3.5:9b", "size": 6600000000, "details": {"parameter_size": "9.7B", "quantization_level": "Q4_K_M"}},
+                {"name": "bare"},
+            ]})  # fmt: skip
+        body = json.loads(request.content)
+        info = (
+            {"general.architecture": "qwen3", "qwen3.context_length": 262144} if body["model"] == "qwen3.5:9b" else {}
+        )
+        return httpx.Response(200, json={"model_info": info})
+
+    c = OllamaClient("http://o", "m", 0.2, 16384, "1m", transport=httpx.MockTransport(h))
+    models = c.models()
+    assert [m.label for m in models] == ["bare", "qwen3.5:9b — 9.7B · Q4_K_M · 6.6 GB"]
+    assert c.max_context("qwen3.5:9b") == 262144 and c.max_context("bare") is None
+    down = OllamaClient("http://o", "m", 0.2, 16384, "1m", transport=httpx.MockTransport(lambda r: httpx.Response(500)))
+    assert down.models() == [] and down.max_context("x") is None

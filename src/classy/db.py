@@ -211,6 +211,10 @@ class Database:
             for r in self._all("SELECT kura_category, COUNT(*) AS n FROM notes GROUP BY kura_category")
         }
 
+    def votes(self) -> list[dict[str, int]]:
+        """The votes of every note classified by the LLM (Home: how often the passes agree)."""
+        return [json.loads(r["votes"]) for r in self._all("SELECT votes FROM notes WHERE votes NOT IN ('', '{}')")]
+
     # -- runs -------------------------------------------------------------------------------
     def start_run(self, kind: str, started_at: str, config: dict[str, Any] | None = None) -> int:
         """Atomic: refused (RunningError) if a run is already 'running', even from another process."""

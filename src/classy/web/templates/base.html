@@ -1,8 +1,10 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en"{% if theme in ('light', 'dark') %} data-theme="{{ theme }}"{% endif %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#2952cc">
   <title>{% block title %}Classy{% endblock %} · Classy</title>
   <link rel="icon" href="/images/favicon.ico" sizes="48x48">
   <link rel="icon" href="/images/icon.svg" type="image/svg+xml">
@@ -10,20 +12,35 @@
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
+  {% set th = theme if theme in ('light', 'dark') else 'auto' %}
+  {% set theme_glyph = {'auto': ('◐', 'automatic'), 'light': ('☀', 'light'), 'dark': ('☾', 'dark')} %}
+  {% macro theme_toggle() -%}
+  <form method="post" action="/theme" class="theme">
+    <input type="hidden" name="back" value="{{ path }}">
+    <button type="submit" class="theme-toggle" title="Theme: {{ theme_glyph[th][1] }} (click to change)"
+      aria-label="Theme: {{ theme_glyph[th][1] }}, click to change">{{ theme_glyph[th][0] }}</button>
+  </form>
+  {%- endmacro %}
   <header class="top">
-    <a class="brand" href="/review"><img src="/images/icon.svg" alt="" width="24" height="24">Classy</a>
+    <a class="brand" href="/"><img src="/images/icon.svg" alt="" width="28" height="28">Classy</a>
     {% if csrf %}
-    <nav>
-      <a href="/review" class="{{ 'on' if active == 'review' }}">Review <span class="badge">{{ counts.get('review', 0) + counts.get('error', 0) }}</span></a>
-      <a href="/disagreements" class="{{ 'on' if active == 'disagreements' }}">Disagreements <span class="badge">{{ counts.get('disagreement', 0) }}</span></a>
-      <a href="/runs" class="{{ 'on' if active == 'runs' }}">Runs</a>
-      <a href="/admin" class="{{ 'on' if active == 'admin' }}">Administration</a>
+    <nav aria-label="Main">
+      <a href="/" {% if active == 'home' %}aria-current="page"{% endif %}>Home</a>
+      <a href="/review" {% if active == 'review' %}aria-current="page"{% endif %}>Review <span class="badge">{{ counts.get('review', 0) + counts.get('error', 0) }}</span></a>
+      <a href="/disagreements" {% if active == 'disagreements' %}aria-current="page"{% endif %}>Disagreements <span class="badge">{{ counts.get('disagreement', 0) }}</span></a>
+      <a href="/runs" {% if active == 'runs' %}aria-current="page"{% endif %}>Runs</a>
+      <a href="/admin" {% if active == 'admin' %}aria-current="page"{% endif %}>Administration</a>
     </nav>
-    <form method="post" action="/logout" class="logout">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <button type="submit" class="link">Log out</button>
-    </form>
     {% endif %}
+    <div class="top-actions">
+      {{ theme_toggle() }}
+      {% if csrf %}
+      <form method="post" action="/logout">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button type="submit" class="link">Log out</button>
+      </form>
+      {% endif %}
+    </div>
   </header>
   <main>
     {% if csrf and not configured and active != 'admin' %}

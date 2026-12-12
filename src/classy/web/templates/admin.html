@@ -1,27 +1,36 @@
 {% extends "base.html" %}
 {% set active = 'admin' %}
 {% block title %}Administration{% endblock %}
+{% macro info(key) -%}
+<span class="help"><button type="button" class="info" tabindex="-1" aria-label="Help">i</button><span class="tip" role="tooltip">{{ help(key) }}</span></span>
+{%- endmacro %}
 {% block content %}
 <h1>Administration</h1>
-<table class="stats">
-  <tbody>
-    <tr><th>Kura</th><td>{% if kura %}<span class="tag ok">reachable</span> version {{ kura }}{% elif not configured %}<span class="tag warn">not configured</span>{% else %}<span class="tag bad">unreachable</span> {{ kura_cause or '' }}{% endif %}</td></tr>
-    <tr><th>Ollama</th><td>{% if ollama %}<span class="tag ok">reachable</span> version {{ ollama }}{% else %}<span class="tag bad">unreachable</span>{% endif %}</td></tr>
-  </tbody>
-</table>
-
 {% if error %}<p class="banner error" role="alert">Not saved. {{ error }}</p>{% endif %}
 <form method="post" action="/admin" class="settings">
   <input type="hidden" name="csrf" value="{{ csrf }}">
+  {# Enter in a field submits the first button of the form: it must be Save, not the test alert. #}
+  <button type="submit" class="sr" tabindex="-1" aria-hidden="true">Save</button>
   {% for group in groups %}
-  <fieldset>
-    <legend>{{ group }}</legend>
+  {# U4: Kura folds once it answers; the other groups stay open. Fields of a folded group are still sent. #}
+  <details class="group" {{ 'open' if group != 'Kura' or not kura }}>
+    <summary>
+      <span class="legend">{{ group }}</span>{{ info('group:' ~ group) }}
+      {% if group == 'Kura' %}
+        {% if kura %}<span class="tag ok">reachable</span> <span class="hint">version {{ kura }}</span>
+        {% elif not configured %}<span class="tag warn">not configured</span>
+        {% else %}<span class="tag bad">unreachable</span> <span class="cause">{{ kura_cause or '' }}</span>{% endif %}
+      {% elif group == 'Ollama' %}
+        {% if ollama %}<span class="tag ok">reachable</span> <span class="hint">version {{ ollama }} · {{ models | length }} model{{ 's' if models | length != 1 }}</span>
+        {% else %}<span class="tag bad">unreachable</span>{% endif %}
+      {% endif %}
+    </summary>
     <div class="fields">
     {% for f in fields if f.group == group %}
       {% set v = values[f.name] %}
       <div class="field {{ 'wide' if f.kind in ('pem', 'schedules') }}{{ ' check' if f.kind == 'bool' }}">
       {% if f.kind == 'schedules' %}
-        <span class="lbl">{{ f.label }}</span>
+        <span class="lbl">{{ f.label }}{{ info(f.name) }}</span>
         <div class="schedules">
         {% for x in v %}
           <div class="schedule">
@@ -37,9 +46,9 @@
         {% endif %}
         </div>
       {% elif f.kind == 'bool' %}
-        <label><input type="checkbox" name="{{ f.name }}" {{ 'checked' if v }}> {{ f.label }}</label>
+        <label><input type="checkbox" name="{{ f.name }}" {{ 'checked' if v }}> {{ f.label }}{{ info(f.name) }}</label>
       {% else %}
-        <label for="{{ f.name }}">{{ f.label }}</label>
+        <label for="{{ f.name }}">{{ f.label }}{{ info(f.name) }}</label>
         {% if f.kind == 'secret' %}
           <input id="{{ f.name }}" name="{{ f.name }}" type="password" autocomplete="off"
             placeholder="{{ 'Set: leave empty to keep' if saved[f.name] else 'Not set' }}">
@@ -47,9 +56,11 @@
         {% elif f.kind == 'pem' %}
           <textarea id="{{ f.name }}" name="{{ f.name }}" rows="6" spellcheck="false"
             placeholder="-----BEGIN CERTIFICATE-----">{{ v }}</textarea>
-        {% elif f.kind == 'model' %}
-          <input id="{{ f.name }}" name="{{ f.name }}" value="{{ v }}" list="models" required>
-          <datalist id="models">{% for m in models %}<option value="{{ m }}">{% endfor %}</datalist>
+        {% elif f.kind == 'model' and models %}
+          <select id="{{ f.name }}" name="{{ f.name }}">
+            {% if v not in model_names %}<option value="{{ v }}" selected>{{ v }} — not installed</option>{% endif %}
+            {% for m in models %}<option value="{{ m.name }}" {{ 'selected' if m.name == v }}>{{ m.label }}</option>{% endfor %}
+          </select>
         {% elif f.kind == 'category' and active_categories %}
           <select id="{{ f.name }}" name="{{ f.name }}">
             <option value="" {{ 'selected' if not v }}>(most sensitive)</option>
@@ -61,25 +72,24 @@
           </select>
         {% else %}
           <input id="{{ f.name }}" name="{{ f.name }}" value="{{ v }}"
-            {% if f.kind in ('int', 'float') %}inputmode="decimal"{% endif %}>
+            {% if f.kind in ('int', 'float') %}inputmode="decimal"{% endif %}{% if f.kind == 'model' %} placeholder="Ollama unreachable: type the name"{% endif %}>
         {% endif %}
+        {% if f.name == 'num_ctx' and max_ctx %}<p class="hint">Model maximum: {{ '{:,}'.format(max_ctx) | replace(',', ' ') }}</p>{% endif %}
       {% endif %}
-        {% if f.help %}<p class="hint">{{ f.help }}</p>{% endif %}
       </div>
     {% endfor %}
+    {% if group == 'Alerts' %}
+      <div class="field action">
+        <button type="submit" class="secondary" formaction="/admin/test-alert">Send a test alert</button>
+      </div>
+    {% endif %}
     </div>
-  </fieldset>
+  </details>
   {% endfor %}
   <div class="row">
     <button type="submit">Save</button>
-    <p class="hint">Applies from the next run; schedule and logs at once.</p>
+    <p class="hint">Applies from the next run; schedules and logs at once.</p>
   </div>
-</form>
-
-<form method="post" action="/admin/test-alert" class="row">
-  <input type="hidden" name="csrf" value="{{ csrf }}">
-  <button type="submit" class="secondary">Send a test alert</button>
-  <p class="hint">With the saved Telegram settings.</p>
 </form>
 
 <h2>Kura categories <span class="hint">(as of the last run)</span></h2>

@@ -82,7 +82,8 @@ def cmd_serve(app: App) -> int:
         ollama_version=app.services.ollama_version,
         next_run=next_run,
         ollama_models=app.services.ollama_models,
-        send_test_alert=lambda: app.services.alerts().send(f"Classy {__version__}: test alert."),
+        send_test_alert=lambda s: app.services.send_test_alert(s, f"Classy {__version__}: test alert."),
+        max_context=app.services.max_context,
     )
     web = create_app(app.boot, app.db, app.runner, status, app.store, saved)
     app.scheduler.start()

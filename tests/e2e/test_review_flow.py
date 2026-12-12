@@ -15,6 +15,7 @@ import uvicorn
 from classy.classifier import Classifier
 from classy.config import Boot, Settings, SettingsStore
 from classy.db import Database
+from classy.llm import ModelInfo
 from classy.runner import Runner
 from classy.web import auth
 from classy.web.app import Status, create_app
@@ -58,7 +59,12 @@ def server(tmp_path):
         db, kura, Classifier(ScriptedLlm(rule), "qwen3.5:4b", 3, 8192, seed=3), ListAlerter(), 0.67, "", now
     )
     runner.run("scheduled")
-    status = Status(lambda: ("0.6.0", None), lambda: "0.13.0", lambda: "2027-01-01 03:00 CET", lambda: ["qwen3.5:4b"])
+    status = Status(
+        lambda: ("0.6.0", None),
+        lambda: "0.13.0",
+        lambda: "2027-01-01 03:00 CET",
+        lambda: [ModelInfo("qwen3.5:4b", "4.7B", "Q4_K_M", 3.4)],
+    )
     store = SettingsStore(db)
     store.save(Settings(kura_url="https://kura.test/mcp", kura_token="kura_x"))
     app = create_app(Boot(secure_cookies=False), db, runner, status, store)
@@ -92,7 +98,10 @@ def test_review_journey(server, page):
     page.goto(base + "/review")
     assert page.url.endswith("/login")
     page.fill("#password", PASSWORD)
-    page.click("button[type=submit]")
+    page.click("main button[type=submit]")
+    page.wait_for_url(base + "/")  # H1: Home after login
+    shot(page, "home")
+    page.click(".tile:has-text('To review')")
     page.wait_for_url("**/review")
     assert page.locator("text=old-doctor.md").count() == 1
     assert page.locator("text=Proposal less sensitive than current").count() == 1
@@ -123,17 +132,28 @@ def test_review_journey(server, page):
     assert page.input_value("#model") == "qwen3.5:4b"
     shot(page, "admin")
 
+    # U1: auto → light → dark, kept from page to page
+    page.click(".theme-toggle")
+    page.click(".theme-toggle")
+    assert page.get_attribute("html", "data-theme") == "dark"
+    page.click("nav >> text=Home")
+    assert page.get_attribute("html", "data-theme") == "dark"
+    shot(page, "home-dark")
+    page.click("nav >> text=Administration")
+    shot(page, "admin-dark")
+
 
 def test_small_screen_has_no_horizontal_overflow(server, page):
     base, *_ = server
     page.set_viewport_size({"width": 375, "height": 800})
     page.goto(base + "/login")
     page.fill("#password", PASSWORD)
-    page.click("button[type=submit]")
-    page.wait_for_url("**/review")
-    shot(page, "review-375")
-    width = page.evaluate("document.documentElement.scrollWidth")
-    assert width <= 375
+    page.click("main button[type=submit]")
+    page.wait_for_url(base + "/")
+    for name in ("/", "/review", "/admin"):
+        page.goto(base + name)
+        shot(page, "375" + name.replace("/", "-"))
+        assert page.evaluate("document.documentElement.scrollWidth") <= 375, name
 
 
 @pytest.fixture
@@ -160,13 +180,13 @@ def test_first_launch_setup_then_settings(first_launch, page):
     page.fill("#password", PASSWORD)
     page.fill("#again", PASSWORD)
     shot(page, "setup")
-    page.click("button[type=submit]")
+    page.click("main button[type=submit]")
     page.wait_for_url("**/admin")
     page.fill("#kura_url", "https://kura.test/mcp")
     page.fill("#kura_token", "kura_e2e_token")
     page.fill("#model", "qwen3.5:9b")
     page.check("input[name=shuffle_categories]")
-    page.click("button:has-text('Save')")
+    page.click(".row button:has-text('Save')")
     page.wait_for_url("**/admin")
     assert page.locator("[role=status]").inner_text().startswith("Settings saved")
     s = store.get()

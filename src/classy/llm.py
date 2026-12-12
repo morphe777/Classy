@@ -47,6 +47,23 @@ class LlmCall:
     cached_tokens: int | None = None  # prompt_eval_cached_count: prompt tokens read from Ollama's cache
 
 
+@dataclass(frozen=True)
+class ModelInfo:
+    """One model installed in Ollama, as /api/tags lists it."""
+
+    name: str
+    parameters: str  # e.g. "8.0B"
+    quantization: str  # e.g. "Q4_K_M"
+    size_gb: float | None
+
+    @property
+    def label(self) -> str:
+        bits = [b for b in (self.parameters, self.quantization) if b]
+        if self.size_gb is not None:
+            bits.append(f"{self.size_gb:g} GB")
+        return f"{self.name} — {' · '.join(bits)}" if bits else self.name
+
+
 class LlmPort(Protocol):
     def chat(self, system: str, user: str, schema: dict[str, Any], seed: int) -> tuple[str, LlmCall]: ...
 
@@ -190,12 +207,40 @@ class OllamaClient:
         except (httpx.HTTPError, ValueError):
             return None
 
-    def models(self) -> list[str]:
-        """GET /api/tags (https://docs.ollama.com/api/tags): installed models, for the Administration
-        form. Empty when Ollama is unreachable."""
+    def models(self) -> list[ModelInfo]:
+        """GET /api/tags (https://docs.ollama.com/api/tags): installed models with name, size (bytes) and
+        details.parameter_size / quantization_level, for the Administration form. Empty when unreachable."""
         try:
             resp = self._http.get("/api/tags", timeout=5.0)
             items = resp.json().get("models", []) if resp.status_code == 200 else []
-            return sorted(str(m["name"]) for m in items if isinstance(m, dict) and m.get("name"))
         except (httpx.HTTPError, ValueError):
             return []
+        out = []
+        for m in items:
+            if not isinstance(m, dict) or not m.get("name"):
+                continue
+            raw = m.get("details")
+            d: dict[str, Any] = raw if isinstance(raw, dict) else {}
+            size = m.get("size")
+            out.append(
+                ModelInfo(
+                    name=str(m["name"]),
+                    parameters=str(d.get("parameter_size") or ""),
+                    quantization=str(d.get("quantization_level") or ""),
+                    size_gb=round(size / 1e9, 1) if isinstance(size, int) else None,
+                )
+            )
+        return sorted(out, key=lambda x: x.name)
+
+    def max_context(self, model: str) -> int | None:
+        """POST /api/show {"model": …}: the model's own maximum context, read from model_info under the
+        key "<architecture>.context_length" (e.g. "llama.context_length"). None when not given."""
+        try:
+            resp = self._http.post("/api/show", json={"model": model}, timeout=10.0)
+            info = resp.json().get("model_info", {}) if resp.status_code == 200 else {}
+        except (httpx.HTTPError, ValueError):
+            return None
+        if not isinstance(info, dict):
+            return None
+        values = [v for k, v in info.items() if str(k).endswith(".context_length") and isinstance(v, int)]
+        return values[0] if values else None

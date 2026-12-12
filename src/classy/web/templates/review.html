@@ -29,7 +29,7 @@
 <p class="empty">Nothing to review.</p>
 {% endif %}
 
-<h2>Errors <span class="badge">{{ errors | length }}</span></h2>
+<h2 id="errors">Errors <span class="badge">{{ errors | length }}</span></h2>
 <p class="hint">Retried automatically at each run. You can also classify them yourself.</p>
 {% if errors %}
 <table>

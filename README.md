@@ -35,6 +35,12 @@ suivant ne refait que le reste. Une note pour laquelle Ollama dépasse le délai
 continue ; les notes en erreur sont retentées en dernier au run suivant. Ollama arrêté : le run s'arrête en
 `incomplete` et reprend au suivant. Les règles et leurs raisons sont dans `docs/DECISIONS.md`.
 
+## Interface
+
+- **Accueil** : notes, à revoir, désaccords, erreurs (lien vers la liste à corriger), vitesse (s/note, notes/heure), dernier et prochain run ; graphiques des catégories, de l'accord des passages, de la vitesse et du volume des derniers runs.
+- **Review**, **Disagreements**, **Runs**, **Administration**.
+- Thème automatique, clair ou sombre : bouton en haut à droite.
+
 ## Prérequis côté Kura
 
 - Kura **0.6.1** ou plus (outils `list_notes_index` et `set_classification` ; la 0.6.0 laisse l'empreinte vide dans l'index après la migration, contournement : `kura index rebuild`).
@@ -92,11 +98,13 @@ Ollama tourne **hors Docker** : Docker Desktop pour Mac n'a pas accès au GPU (M
 | Groupe | Réglages |
 |---|---|
 | Kura | URL MCP, jeton de Classy (**secret** : jamais réaffiché), CA privée (PEM collé) |
-| Ollama | URL (`http://host.docker.internal:11434` par défaut), modèle (liste des modèles installés), passages (3), température (0.2), `num_ctx` (16 384), `keep_alive` (10m), délai par appel, mélange des catégories |
+| Ollama | URL (`http://host.docker.internal:11434` par défaut), modèle (liste lue en direct dans Ollama, avec taille et quantification), passages (3), température (0.2), `num_ctx` (16 384, plafonné au maximum du modèle), `keep_alive` (10m), délai par appel, mélange des catégories |
 | Classement | seuil de confiance (0.66 = 2 passages sur 3), catégorie de repli (la plus sensible par défaut) |
 | Planification | jusqu'à 10 crons, chacun avec sa case « actif » (`0 3 * * *` par défaut), fuseau horaire (`Europe/Paris`) |
-| Alertes | Telegram : jeton du bot (**secret**) et chat id, bouton « Send a test alert » ; URL publique de Classy |
+| Alertes | Telegram : jeton du bot (**secret**) et chat id, bouton « Send a test alert » (teste les valeurs affichées, sans enregistrer) ; URL publique de Classy |
 | Logs | Graylog (GELF UDP, hôte et port), niveau |
+
+Chaque réglage a son aide (bouton « i »). Les blocs se replient ; Kura l'est dès qu'il répond.
 
 Chaque run garde les réglages qui l'ont produit (modèle, passages…), visibles dans *Runs*.
 Tant que Kura n'est pas réglé, aucun run ne part et l'interface ouvre Administration.

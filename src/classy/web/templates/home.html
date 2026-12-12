@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% set active = 'home' %}
+{% block title %}Home{% endblock %}
+{% macro chart(title, bars, unit, empty) -%}
+<section class="chart">
+  <h2>{{ title }}</h2>
+  {% if bars %}
+  <table class="bars">
+    <thead class="sr"><tr><th>Item</th><th>Bar</th><th>{{ unit }}</th></tr></thead>
+    <tbody>
+    {% for b in bars %}
+      <tr title="{{ b.title }}">
+        <th scope="row">{{ b.label }}</th>
+        <td class="bar"><svg viewBox="0 0 100 12" preserveAspectRatio="none" aria-hidden="true"><rect x="0" y="0" height="12" width="{{ '%.2f' | format([b.share * 100, 0.8] | max) }}"><title>{{ b.title }}</title></rect></svg></td>
+        <td class="num">{{ b.text }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="hint">{{ unit }}</p>
+  {% else %}
+  <p class="empty">{{ empty }}</p>
+  {% endif %}
+</section>
+{%- endmacro %}
+{% block content %}
+<h1>Home</h1>
+<div class="tiles">
+  {% for t in home.tiles %}
+  <a class="tile {{ t.tone }}" href="{{ t.href }}">
+    <span class="tile-label">{{ t.label }}</span>
+    <span class="tile-value">{{ t.value }}</span>
+    <span class="tile-sub">{{ t.sub }}</span>
+  </a>
+  {% endfor %}
+</div>
+<div class="charts">
+  {{ chart('Notes by category in Kura', home.categories, 'notes · category and its level (higher = more sensitive)', 'No note classified yet.') }}
+  {{ chart('Agreement of the passes', home.agreement, 'notes · how many passes chose the proposal', 'No vote yet.') }}
+  {{ chart('Speed of the last runs', home.speed, 'seconds per note (lower is faster)', 'No run measured yet.') }}
+  {{ chart('Notes classified per run', home.volume, 'notes classified', 'No run yet.') }}
+</div>
+{% endblock %}

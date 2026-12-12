@@ -11,7 +11,7 @@ from classy.alerts import AlertPort, NullAlerter, TelegramAlerter
 from classy.classifier import Classifier
 from classy.config import Settings, SettingsStore
 from classy.kura import KuraClient, explain_failure
-from classy.llm import OllamaClient
+from classy.llm import ModelInfo, OllamaClient
 from classy.runner import NotConfigured, RunConfig
 
 log = logging.getLogger("classy.services")
@@ -23,6 +23,7 @@ class Services:
         self._kura: tuple[tuple[str, str, str], KuraClient] | None = None
         self._ollama: tuple[tuple[object, ...], OllamaClient] | None = None
         self._alerts: tuple[tuple[str, str], AlertPort] | None = None
+        self._contexts: dict[tuple[str, str], int] = {}
 
     def settings(self) -> Settings:
         return self.store.get()
@@ -88,5 +89,19 @@ class Services:
     def ollama_version(self) -> str | None:
         return self.ollama().version()
 
-    def ollama_models(self) -> list[str]:
+    def ollama_models(self) -> list[ModelInfo]:
         return self.ollama().models()
+
+    def max_context(self, model: str) -> int | None:
+        """The model's maximum context (U6), kept per model: it does not change while installed."""
+        key = (self.settings().ollama_url, model)
+        if key not in self._contexts:
+            value = self.ollama().max_context(model)
+            if value is None:
+                return None  # not cached: Ollama may answer later
+            self._contexts[key] = value
+        return self._contexts[key]
+
+    def send_test_alert(self, s: Settings, text: str) -> None:
+        """U8: with the values of the form, saved or not. RuntimeError / httpx errors on failure."""
+        TelegramAlerter(s.telegram_bot_token, s.telegram_chat_id).send(text)

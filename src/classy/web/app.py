@@ -37,8 +37,10 @@ from classy.config import (
 from classy.db import Database
 from classy.domain.categories import Catalog
 from classy.kura import KuraError
+from classy.llm import ModelInfo
 from classy.runner import NotConfigured, RunBusy, Runner
-from classy.web import auth
+from classy.web import auth, home
+from classy.web import help as helptext
 
 log = logging.getLogger("classy.web")
 
@@ -66,6 +68,7 @@ ROUTES: tuple[Route, ...] = (
     Route("GET", "/healthz", "public"),
     Route("GET", "/setup", "public"),
     Route("POST", "/setup", "public"),
+    Route("POST", "/theme", "public"),
     Route("GET", "/login", "public"),
     Route("POST", "/login", "public"),
     Route("POST", "/logout", "session"),
@@ -89,8 +92,9 @@ class Status:
     kura_check: Callable[[], tuple[str | None, str | None]]  # (version, None) or (None, cause)
     ollama_version: Callable[[], str | None]
     next_run: Callable[[], str | None]
-    ollama_models: Callable[[], list[str]] = list
-    send_test_alert: Callable[[], None] = lambda: None
+    ollama_models: Callable[[], list[ModelInfo]] = list
+    send_test_alert: Callable[[Settings], None] = lambda s: None
+    max_context: Callable[[str], int | None] = lambda model: None
 
 
 def create_app(
@@ -103,7 +107,7 @@ def create_app(
 ) -> FastAPI:
     app = FastAPI(title="Classy", docs_url=None, redoc_url=None, openapi_url=None)
     templates = Jinja2Templates(directory=str(HERE / "templates"))
-    templates.env.globals.update(version=__version__, motive_text=MOTIVE_TEXT)
+    templates.env.globals.update(version=__version__, motive_text=MOTIVE_TEXT, help=helptext.render)
     app.mount("/static", StaticFiles(directory=str(HERE / "static")), name="static")
     app.mount("/images", StaticFiles(directory=str(IMAGES)), name="images")
 
@@ -157,6 +161,8 @@ def create_app(
             status_code=code,
             context={
                 "configured": store.get().configured,
+                "theme": _theme(request),
+                "path": request.url.path,
                 "csrf": request.session.get("csrf", ""),
                 "counts": counts,
                 "flash": flash,
@@ -178,7 +184,16 @@ def create_app(
     def start_session(request: Request) -> RedirectResponse:
         request.session.clear()
         request.session.update(user="admin", csrf=secrets.token_urlsafe(32))
-        return RedirectResponse("/review" if store.get().configured else "/admin", status_code=303)
+        return RedirectResponse("/" if store.get().configured else "/admin", status_code=303)
+
+    @app.post("/theme")
+    def theme(request: Request, back: str = Form("/")) -> RedirectResponse:
+        """U1: auto → light → dark → auto; kept in a cookie that carries nothing sensitive."""
+        nxt = THEMES[(THEMES.index(_theme(request)) + 1) % len(THEMES)]
+        safe = back if back.startswith("/") and not back.startswith("//") else "/"
+        resp = RedirectResponse(safe, status_code=303)
+        resp.set_cookie(THEME_COOKIE, nxt, max_age=365 * 86400, samesite="strict", secure=boot.secure_cookies)
+        return resp
 
     @app.get("/setup", response_model=None)
     def setup_form(request: Request) -> Response:
@@ -230,9 +245,11 @@ def create_app(
         request.session.clear()
         return RedirectResponse("/login", status_code=303)
 
-    @app.get("/")
-    def home() -> RedirectResponse:
-        return RedirectResponse("/review" if store.get().configured else "/admin", status_code=303)
+    @app.get("/", response_model=None)
+    def home_page(request: Request) -> Response:
+        if not store.get().configured:
+            return RedirectResponse("/admin", status_code=303)
+        return page(request, "home.html", home=home.build(db, db.catalog(), status.next_run()))
 
     @app.get("/review", response_class=HTMLResponse)
     def review(request: Request) -> HTMLResponse:
@@ -314,6 +331,7 @@ def create_app(
 
     def admin_page(request: Request, values: Settings, code: int = 200, error: str | None = None) -> HTMLResponse:
         kura = status.kura_check()
+        models = status.ollama_models()
         return page(
             request,
             "admin.html",
@@ -325,7 +343,9 @@ def create_app(
             secrets=SECRETS,
             max_schedules=MAX_SCHEDULES,
             saved=store.get(),
-            models=status.ollama_models(),
+            models=models,
+            model_names=[m.name for m in models],
+            max_ctx=status.max_context(values.model) if models else None,
             active_categories=[c.name for c in Catalog(db.catalog()).active],
             kura=kura[0],
             kura_cause=kura[1],
@@ -344,6 +364,9 @@ def create_app(
         current = store.get()
         try:
             new = parse_form(form, current)
+            limit = status.max_context(new.model)
+            if limit and new.num_ctx > limit:  # U6
+                raise ConfigError(f"Context (num_ctx): at most {limit} for {new.model}")
         except ConfigError as e:
             typed = {f.name: form.get(f.name, "") for f in FIELDS if f.name not in SECRETS | {"schedules"}}
             shown = Settings(
@@ -359,19 +382,35 @@ def create_app(
         return RedirectResponse("/admin", status_code=303)
 
     @app.post("/admin/test-alert")
-    def test_alert(request: Request) -> RedirectResponse:
-        if not store.get().telegram_bot_token:
+    async def test_alert(request: Request) -> RedirectResponse:
+        """U8: sent with the Telegram values of the form as shown, saved or not; nothing is saved."""
+        form = {k: str(v) for k, v in (await request.form()).items()}
+        try:
+            s = parse_form(form, store.get())
+        except ConfigError as e:
+            flash(request, "error", f"Test alert not sent. {e}")
+            return RedirectResponse("/admin", status_code=303)
+        if not s.telegram_bot_token:
             flash(request, "error", "No Telegram bot set: the alert would only go to the logs.")
             return RedirectResponse("/admin", status_code=303)
         try:
-            status.send_test_alert()
-            flash(request, "ok", "Test alert sent: check Telegram.")
+            status.send_test_alert(s)
+            flash(request, "ok", "Test alert sent: check Telegram. (Settings not saved.)")
         except Exception as e:
             flash(request, "error", f"Alert failed ({type(e).__name__}): check the bot token and chat id.")
             log.warning("test alert failed", extra={"error": type(e).__name__})
         return RedirectResponse("/admin", status_code=303)
 
     return app
+
+
+THEME_COOKIE = "classy_theme"
+THEMES = ("auto", "light", "dark")
+
+
+def _theme(request: Request) -> str:
+    value = request.cookies.get(THEME_COOKIE, "auto")
+    return value if value in THEMES else "auto"
 
 
 def _keep_types(typed: dict[str, str], current: Settings) -> dict[str, Any]:

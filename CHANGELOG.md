@@ -4,6 +4,19 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [Sem
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-12
+### Added
+- Page d'accueil : tuiles (notes, à revoir, désaccords, erreurs, vitesse, dernier et prochain run), chacune vers sa page ; « Errors » mène à la liste des erreurs de la revue. Graphiques : notes par catégorie, accord des passages, vitesse et volume des derniers runs. Après connexion, Classy ouvre l'accueil.
+- Trois thèmes (automatique, clair, sombre), bouton en haut à droite, gardé dans un cookie (D-30).
+- Administration : un « i » sur chaque bloc et chaque réglage, avec une aide mise en forme ; la touche Tab ne s'y arrête pas.
+- Modèle choisi dans la liste des modèles installés dans Ollama (taille, paramètres, quantification), lue en direct ; champ libre si Ollama ne répond pas.
+- Contexte maximum du modèle affiché sous `num_ctx` ; une valeur au-dessus est refusée (D-30).
+
+### Changed
+- Barre du haut comme Kura : icône à gauche, menu au centre, thème et déconnexion à droite ; bleu de l'icône comme couleur dominante.
+- Administration : blocs repliables ; Kura replié une fois joignable.
+- « Send a test alert » dans le bloc Alerts ; il teste les valeurs affichées, même non enregistrées, sans les enregistrer (D-30).
+
 ## [0.3.0] - 2026-12-12
 ### Added
 - Plusieurs planifications (crons), chacune activable par une case (D-28).
