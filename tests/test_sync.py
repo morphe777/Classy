@@ -97,3 +97,12 @@ def test_S4_index_without_hash_is_always_classified():
 def test_S4_index_without_hash_is_never_a_rename():
     p = plan([item("new.md", h="")], {"old.md": known("old.md", h="")})
     assert p.renames == [] and p.purges == ["old.md"] and len(p.to_classify) == 1
+
+
+def test_S5_notes_in_error_come_last():
+    """R2: a note that failed last time no longer blocks the others (they used to come in path order)."""
+    p = plan(
+        [item("a.md", h="h2"), item("b.md"), item("c.md")],
+        {"a.md": known("a.md"), "b.md": known("b.md", status="error")},
+    )
+    assert [i.path for i in p.to_classify] == ["a.md", "c.md", "b.md"]

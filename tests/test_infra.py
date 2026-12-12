@@ -247,7 +247,7 @@ def test_d26_form_parses_and_validates():
         {"passes": "x"},
         {"telegram_bot_token": "t"},  # without chat id
         {"num_ctx": "100"},
-        {"cron": "every day"},
+        {"schedule_cron_0": "every day", "schedule_on_0": "on"},
         {"tz": "Mars/Olympus"},
         {"kura_url": "kura.example.test/mcp"},
         {"kura_ca_pem": "not a certificate"},
@@ -266,6 +266,30 @@ def test_d26_ca_pem_accepted_and_used_by_the_kura_client():
     s = config.parse_form(_form(kura_ca_pem=pem.replace("\n", "\r\n")), config.Settings())
     assert s.kura_ca_pem.startswith("-----BEGIN CERTIFICATE-----") and "\r" not in s.kura_ca_pem
     KuraClient("https://k/mcp", "t", s.kura_ca_pem).close()
+
+
+def test_d28_several_schedules_from_the_form():
+    from classy.config import Schedule
+
+    form = _form(schedule_cron_0="0 3 * * *", schedule_on_0="on", schedule_cron_1=" 0  13 * * 1-5 ",
+                 schedule_cron_2="", schedule_on_2="on")  # fmt: skip
+    s = config.parse_form(form, config.Settings())
+    assert s.schedules == (Schedule("0 3 * * *", True), Schedule("0 13 * * 1-5", False))
+    assert s.enabled_crons == ["0 3 * * *"]
+    assert config.parse_form(_form(), config.Settings()).schedules == ()  # all lines emptied: no schedule
+
+
+def test_d28_one_cron_stored_by_0_2_becomes_one_enabled_schedule():
+    import json
+
+    from classy.config import Schedule
+
+    db = Database(":memory:")
+    db.set_meta("settings", json.dumps({"cron": "30 2 * * *", "kura_url": "https://k/mcp"}))
+    assert config.SettingsStore(db).get().schedules == (Schedule("30 2 * * *", True),)
+    store = config.SettingsStore(db)
+    store.save(store.get())
+    assert store.get().schedules == (Schedule("30 2 * * *", True),)
 
 
 def test_d26_secret_left_empty_is_kept_and_can_be_removed():
@@ -431,3 +455,20 @@ def test_kura_answer_causes_are_explained():
     assert "HTTP 404" in answering(404)
     assert "HTTP 502" in answering(502)
     assert "check the path" in answering(200, b"<html>not mcp</html>", "text/html")
+
+
+def test_R1_ollama_read_timeout_is_a_note_error_connect_failure_stops():
+    from classy.llm import LlmTimeout
+
+    def raising(exc):
+        def h(request):
+            raise exc
+
+        return OllamaClient("http://o", "m", 0.2, 16384, "1m", transport=httpx.MockTransport(h))
+
+    with pytest.raises(LlmTimeout):
+        raising(httpx.ReadTimeout("slow")).chat("s", "u", {}, 1)
+    for exc in (httpx.ConnectError("refused"), httpx.ConnectTimeout("no route")):
+        with pytest.raises(LlmUnavailable) as e:
+            raising(exc).chat("s", "u", {}, 1)
+        assert not isinstance(e.value, LlmTimeout)

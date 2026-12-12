@@ -12,7 +12,7 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <button type="submit" name="kind" value="reclassify_all" class="secondary" {{ 'disabled' if busy }}>Reclassify all</button>
   </form>
-  <p class="hint">Next scheduled run: {{ next_run or '—' }}</p>
+  <p class="hint">Next scheduled run: {{ next_run or 'none (no schedule enabled)' }}</p>
 </div>
 
 <h2>Notes</h2>

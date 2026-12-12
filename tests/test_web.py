@@ -233,12 +233,17 @@ def admin_form(client: TestClient, csrf: str, **over: str) -> dict[str, str]:
 def test_d26_admin_saves_settings_for_the_next_run(env, saved):
     client, db, *_ = env
     csrf = login(client)
-    r = client.post("/admin", data=admin_form(client, csrf, model="qwen3.5:9b", cron="30 2 * * *"),
-                    follow_redirects=True)  # fmt: skip
+    form = admin_form(client, csrf, model="qwen3.5:9b", schedule_cron_0="30 2 * * *", schedule_on_0="on",
+                      schedule_cron_1="0 13 * * 1-5")  # fmt: skip
+    r = client.post("/admin", data=form, follow_redirects=True)
     assert "Settings saved" in r.text
     s = SettingsStore(db).get()
-    assert (s.model, s.cron, s.kura_token) == ("qwen3.5:9b", "30 2 * * *", "kura_secret_token")
-    assert saved[-1].cron == "30 2 * * *"  # schedule and logs applied at once
+    assert (s.model, s.kura_token) == ("qwen3.5:9b", "kura_secret_token")
+    assert [(x.cron, x.enabled) for x in s.schedules] == [("30 2 * * *", True), ("0 13 * * 1-5", False)]
+    assert saved[-1].enabled_crons == ["30 2 * * *"]  # schedules and logs applied at once
+    page = client.get("/admin").text
+    assert 'name="schedule_on_0" aria-label="Enabled: 30 2 * * *" checked' in page
+    assert 'name="schedule_cron_2"' in page  # an empty line to add one more
 
 
 def test_d26_admin_refuses_an_invalid_value_and_saves_nothing(env, saved):

@@ -136,15 +136,6 @@ def test_D13_quota_stops_run_incomplete_and_resumes(env):
     assert res.status == "success" and res.stats["to_classify"] == 1 and llm.calls == 3
 
 
-def test_ollama_unavailable_fails_run_and_alerts(env):
-    db, kura, llm, alerts, runner = env
-    llm.unavailable = True
-    kura.notes = {"a.md": FakeNote("docker")}
-    res = runner.run("manual")
-    assert res.status == "failed" and "LLM unavailable" in res.error and db.get_note("a.md") is None
-    assert "FAILED" in alerts.messages[0]
-
-
 def test_invalid_llm_answer_is_note_error_run_continues(env):
     db, kura, llm, _, runner = env
     llm.raw = '{"category": "Nope", "reason": "", "mixed": false}'
@@ -294,3 +285,32 @@ def test_d26_no_run_while_not_configured():
     with pytest.raises(NotConfigured):
         runner.run("manual")
     assert db.runs() == [] and not runner.busy  # the lock is released
+
+
+# -- R1-R3: resilience ------------------------------------------------------------------------
+def test_R1_timeout_on_one_note_is_a_note_error_and_the_run_goes_on(env):
+    from classy.llm import LlmTimeout
+
+    db, kura, llm, alerts, runner = env
+
+    def rule(user, n):
+        if "huge" in user:
+            raise LlmTimeout("ollama: no answer within 300 s (ReadTimeout)")
+        return keyword_rule(user, n)
+
+    llm.rule = rule
+    kura.notes = {"a.md": FakeNote("docker"), "b.md": FakeNote("huge note"), "c.md": FakeNote("my family")}
+    res = runner.run("manual")
+    assert res.status == "success" and res.stats["errors"] == 1 and res.stats["written"] == 2
+    row = db.get_note("b.md")
+    assert row.status == "error" and row.motives == ("timeout",) and row.action == "error:llm:timeout"
+    assert llm.calls == 7  # 3 for a, 3 for c, 1 for b: stopped at its first pass, no retry
+
+
+def test_R3_ollama_down_stops_the_run_as_incomplete(env):
+    db, kura, llm, alerts, runner = env
+    llm.unavailable = True
+    kura.notes = {"a.md": FakeNote("docker")}
+    res = runner.run("manual")
+    assert res.status == "incomplete" and "Ollama unreachable" in res.error and "next run" in res.error
+    assert db.get_note("a.md") is None and "INCOMPLETE" in alerts.messages[0]

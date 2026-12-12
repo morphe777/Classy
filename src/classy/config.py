@@ -56,6 +56,15 @@ def boot(env: Mapping[str, str] | None = None) -> Boot:
 
 # -- settings: the base ---------------------------------------------------------------------
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
+MAX_SCHEDULES = 10
+
+
+@dataclass(frozen=True)
+class Schedule:
+    """D-28: one cron of the scheduled runs; only the enabled ones start runs."""
+
+    cron: str
+    enabled: bool = True
 
 
 @dataclass(frozen=True)
@@ -77,7 +86,7 @@ class Settings:
     threshold: float = 0.66  # D-19: 2 of 3 passes
     fallback_category: str = ""  # empty = most sensitive active category
     # Scheduling
-    cron: str = "0 3 * * *"
+    schedules: tuple[Schedule, ...] = (Schedule("0 3 * * *"),)
     tz: str = "Europe/Paris"
     # Alerts (D-04)
     telegram_bot_token: str = field(default="", repr=False)
@@ -87,6 +96,10 @@ class Settings:
     gelf_host: str = ""
     gelf_port: int = 12201
     log_level: str = "INFO"
+
+    @property
+    def enabled_crons(self) -> list[str]:
+        return [x.cron for x in self.schedules if x.enabled]
 
     @property
     def configured(self) -> bool:
@@ -128,8 +141,11 @@ class Settings:
             raise bad("llm_timeout_s", "above 0")
         if not 0 < self.threshold <= 1:
             raise bad("threshold", "above 0, at most 1")
-        if not croniter.is_valid(self.cron):
-            raise bad("cron", "not a valid cron expression (5 fields, e.g. 0 3 * * *)")
+        if len(self.schedules) > MAX_SCHEDULES:
+            raise bad("schedules", f"at most {MAX_SCHEDULES}")
+        for x in self.schedules:
+            if not croniter.is_valid(x.cron):
+                raise bad("schedules", f"{x.cron!r} is not a valid cron expression (5 fields, e.g. 0 3 * * *)")
         try:
             ZoneInfo(self.tz)
         except (ZoneInfoNotFoundError, ValueError):
@@ -154,7 +170,7 @@ class Field:
     name: str
     label: str
     group: str
-    kind: str  # text, int, float, bool, secret, pem, model, category, choice
+    kind: str  # text, int, float, bool, secret, pem, model, category, choice, schedules
     help: str = ""
     choices: tuple[str, ...] = ()
 
@@ -179,7 +195,13 @@ FIELDS: tuple[Field, ...] = (
     Field(
         "fallback_category", "Fallback category", "Classification", "category", "Written when unsure and no category"
     ),
-    Field("cron", "Schedule (cron)", "Schedule", "text", "e.g. 0 3 * * * = every day at 03:00"),
+    Field(
+        "schedules",
+        "Schedules (cron)",
+        "Schedule",
+        "schedules",
+        "Tick the ones that start runs; empty a line to remove it. e.g. 0 3 * * * = every day at 03:00",
+    ),
     Field("tz", "Time zone", "Schedule", "text", "e.g. Europe/Paris"),
     Field("telegram_bot_token", "Telegram bot token", "Alerts", "secret", "Empty = alerts in the logs only"),
     Field("telegram_chat_id", "Telegram chat id", "Alerts", "text"),
@@ -202,6 +224,8 @@ def parse_form(form: Mapping[str, str], current: Settings) -> Settings:
             values[f.name] = "" if form.get(f"clear_{f.name}") else (raw or getattr(current, f.name))
         elif f.kind == "bool":
             values[f.name] = raw.lower() in ("on", "true", "1")
+        elif f.kind == "schedules":
+            values[f.name] = schedules_from_form(form)
         elif f.kind == "pem":
             values[f.name] = raw.replace("\r\n", "\n") + ("\n" if raw else "")
         elif types[f.name] in (int, "int"):
@@ -211,6 +235,16 @@ def parse_form(form: Mapping[str, str], current: Settings) -> Settings:
         else:
             values[f.name] = raw
     return replace(current, **values).validate()
+
+
+def schedules_from_form(form: Mapping[str, str]) -> tuple[Schedule, ...]:
+    """Rows schedule_cron_<i> / schedule_on_<i> (i = 0…MAX_SCHEDULES); an empty cron is no schedule."""
+    rows = []
+    for i in range(MAX_SCHEDULES + 1):
+        cron = " ".join(str(form.get(f"schedule_cron_{i}", "")).split())
+        if cron:
+            rows.append(Schedule(cron, bool(form.get(f"schedule_on_{i}"))))
+    return tuple(rows)
 
 
 def _number(typ: type[int] | type[float], raw: str, label: str) -> int | float:
@@ -242,6 +276,10 @@ class SettingsStore:
     def get(self) -> Settings:
         raw = self.db.get_meta(META_KEY)
         stored: dict[str, Any] = json.loads(raw) if raw else {}
+        if "cron" in stored and "schedules" not in stored:  # stored by 0.2.x: one cron, always on
+            stored["schedules"] = [{"cron": stored["cron"], "enabled": True}]
+        if "schedules" in stored:
+            stored["schedules"] = tuple(Schedule(**x) for x in stored["schedules"])
         names = {f.name for f in fields(Settings)}
         s = Settings(**{k: v for k, v in stored.items() if k in names})
         try:

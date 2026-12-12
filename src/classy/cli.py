@@ -55,7 +55,7 @@ def build(boot: Boot) -> App:
         s.public_url,
         configure=services.run_config,
     )
-    scheduler = Scheduler(runner, db, s.cron, s.tz, ready=lambda: store.get().configured)
+    scheduler = Scheduler(runner, db, s.enabled_crons, s.tz, ready=lambda: store.get().configured)
     return App(boot, db, store, services, runner, scheduler)
 
 
@@ -71,12 +71,16 @@ def cmd_serve(app: App) -> int:
     def saved(s: Settings) -> None:
         """Administration saved: logs and schedule now, the rest at the next run (D-26)."""
         logs.setup(s.log_level, s.gelf_host, s.gelf_port)
-        app.scheduler.reschedule(s.cron, s.tz)
+        app.scheduler.reschedule(s.enabled_crons, s.tz)
+
+    def next_run() -> str | None:
+        n = app.scheduler.next_run()
+        return n.strftime("%Y-%m-%d %H:%M %Z") if n else None
 
     status = Status(
         kura_check=app.services.kura_check,
         ollama_version=app.services.ollama_version,
-        next_run=lambda: app.scheduler.next_run().strftime("%Y-%m-%d %H:%M %Z"),
+        next_run=next_run,
         ollama_models=app.services.ollama_models,
         send_test_alert=lambda: app.services.alerts().send(f"Classy {__version__}: test alert."),
     )

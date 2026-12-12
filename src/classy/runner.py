@@ -19,7 +19,7 @@ from classy.domain.categories import Catalog, Category, most_sensitive
 from classy.domain.decision import Current, Decision, Motive, Proposal, Status, decide
 from classy.domain.sync import IndexItem, plan
 from classy.kura import KuraError, KuraPort
-from classy.llm import LlmError, LlmUnavailable
+from classy.llm import LlmError, LlmTimeout, LlmUnavailable
 
 log = logging.getLogger("classy.runner")
 
@@ -222,8 +222,14 @@ class Runner:
         text = render_note(item.path, note.frontmatter, note.content)
         try:
             proposal = self.classifier.classify(item.path, text, catalog)
-        except LlmUnavailable as e:
-            raise RunAborted(f"LLM unavailable: {e}") from None
+        except LlmUnavailable as e:  # R3: Ollama down → stop; the next run resumes (D-06)
+            raise RunAborted(
+                f"Ollama unreachable ({e}): run stopped, the next run resumes where it stopped", status="incomplete"
+            ) from None
+        except LlmTimeout as e:  # R1: this note only; it comes last at the next run (S5)
+            self._save_error(item, note.hash, "llm:timeout", (Motive.TIMEOUT.value,), previous)
+            log.warning("llm timeout", extra={"path": item.path, "error": str(e)})
+            return "errors"
         except LlmError as e:
             self._save_error(item, note.hash, f"llm:{e}", (), previous)
             log.warning("llm failed", extra={"path": item.path, "error": str(e)})

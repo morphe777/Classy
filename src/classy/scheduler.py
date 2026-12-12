@@ -1,13 +1,15 @@
 """Scheduled runs (D-16): cron in the TZ time zone; a failed slot is retried every hour until the next
 slot; a missed slot (service stopped) is caught up at start. The slot counts as done only on success.
 D-26: a schedule changed in Administration starts from its next slot (no catch-up of a slot that the
-change itself creates); no run while Classy is not configured."""
+change itself creates); no run while Classy is not configured.
+D-28: several crons; only the enabled ones count. The slot of the moment is the latest slot of any of
+them; none enabled = no scheduled run."""
 
 from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -23,20 +25,32 @@ META_DONE = "scheduled_slot_done"  # ISO time of the last slot that succeeded
 META_FAILED = "scheduled_slot_failed"  # ISO time of the slot whose failure was already alerted
 
 
-def previous_slot(cron: str, now: datetime) -> datetime:
-    return croniter(cron, now).get_prev(datetime)
+Crons = str | Sequence[str]
 
 
-def next_slot(cron: str, now: datetime) -> datetime:
-    return croniter(cron, now).get_next(datetime)
+def _list(crons: Crons) -> list[str]:
+    return [crons] if isinstance(crons, str) else list(crons)
 
 
-def due(cron: str, now: datetime, done: str | None, last_attempt: datetime | None) -> datetime | None:
+def previous_slot(crons: Crons, now: datetime) -> datetime | None:
+    """Latest slot ≤ now among the crons (D-28); None without cron."""
+    slots = [croniter(c, now).get_prev(datetime) for c in _list(crons)]
+    return max(slots) if slots else None
+
+
+def next_slot(crons: Crons, now: datetime) -> datetime | None:
+    slots = [croniter(c, now).get_next(datetime) for c in _list(crons)]
+    return min(slots) if slots else None
+
+
+def due(crons: Crons, now: datetime, done: str | None, last_attempt: datetime | None) -> datetime | None:
     """The slot to run now, or None. Pure, for tests.
 
     The latest slot ≤ now is due if it is not done, and no attempt for it happened within RETRY_EVERY.
     """
-    slot = previous_slot(cron, now)
+    slot = previous_slot(crons, now)
+    if slot is None:
+        return None
     if done is not None and datetime.fromisoformat(done) >= slot:
         return None
     if last_attempt is not None and last_attempt >= slot and now - last_attempt < RETRY_EVERY:
@@ -49,17 +63,15 @@ class Scheduler:
         self,
         runner: Runner,
         db: Database,
-        cron: str,
+        crons: Crons,
         tz: str,
         clock: Callable[[], datetime] | None = None,
         tick_s: float = 30.0,
         ready: Callable[[], bool] = lambda: True,
     ) -> None:
-        if not croniter.is_valid(cron):
-            raise ValueError(f"invalid cron: {cron!r}")
+        self.crons = _valid(crons)
         self.runner = runner
         self.db = db
-        self.cron = cron
         self.zone = ZoneInfo(tz)
         self.clock = clock or (lambda: datetime.now(self.zone))
         self.ready = ready
@@ -68,21 +80,26 @@ class Scheduler:
         self._thread: threading.Thread | None = None
         self._last_attempt: datetime | None = None
         if self.db.get_meta(META_DONE) is None:  # fresh install: nothing to catch up before it
-            self.db.set_meta(META_DONE, previous_slot(cron, self.clock()).isoformat())
+            self._mark_latest_done()
 
-    def reschedule(self, cron: str, tz: str) -> None:
-        """D-26: new schedule from Administration. The latest slot of the new schedule counts as done."""
-        if (cron, tz) == (self.cron, self.zone.key):
+    def _mark_latest_done(self) -> None:
+        slot = previous_slot(self.crons, self.clock())
+        if slot is not None:
+            self.db.set_meta(META_DONE, slot.isoformat())
+
+    def reschedule(self, crons: Crons, tz: str) -> None:
+        """D-26, D-28: new schedules from Administration. Their latest slot counts as done."""
+        new = _valid(crons)
+        if (new, tz) == (self.crons, self.zone.key):
             return
-        if not croniter.is_valid(cron):
-            raise ValueError(f"invalid cron: {cron!r}")
-        self.cron, self.zone = cron, ZoneInfo(tz)
-        self.db.set_meta(META_DONE, previous_slot(cron, self.clock()).isoformat())
+        self.crons, self.zone = new, ZoneInfo(tz)
+        self._mark_latest_done()
         self._last_attempt = None
         log.info("schedule changed")
 
-    def next_run(self) -> datetime:
-        return next_slot(self.cron, self.clock())
+    def next_run(self) -> datetime | None:
+        """None when no schedule is enabled."""
+        return next_slot(self.crons, self.clock())
 
     def start(self) -> None:
         self._thread = threading.Thread(target=self._loop, name="scheduler", daemon=True)
@@ -102,7 +119,7 @@ class Scheduler:
     def tick(self) -> str | None:
         """One check; returns the run status if a run happened."""
         now = self.clock()
-        slot = due(self.cron, now, self.db.get_meta(META_DONE), self._last_attempt)
+        slot = due(self.crons, now, self.db.get_meta(META_DONE), self._last_attempt)
         if slot is None:
             return None
         if not self.ready():  # D-26: a slot passed while not configured is skipped, not caught up later
@@ -122,3 +139,11 @@ class Scheduler:
         else:
             log.info("scheduled run failed again", extra={"slot": slot.isoformat(), "status": res.status})
         return res.status
+
+
+def _valid(crons: Crons) -> list[str]:
+    out = _list(crons)
+    for c in out:
+        if not croniter.is_valid(c):
+            raise ValueError(f"invalid cron: {c!r}")
+    return out

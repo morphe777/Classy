@@ -32,6 +32,10 @@ class LlmUnavailable(LlmError):
     """Ollama unreachable, model missing, server error: the run stops."""
 
 
+class LlmTimeout(LlmError):
+    """R1: Ollama took longer than the timeout for one call: that note is in error, the run goes on."""
+
+
 @dataclass(frozen=True)
 class LlmCall:
     """Metadata of one call, for logs (ia.md: model, duration, tokens). Never content."""
@@ -133,6 +137,7 @@ class OllamaClient:
         transport: httpx.BaseTransport | None = None,
     ) -> None:
         self._http = httpx.Client(base_url=url.rstrip("/"), timeout=timeout, transport=transport)
+        self.timeout = timeout
         self.model = model
         self.temperature = temperature
         self.num_ctx = num_ctx
@@ -154,6 +159,10 @@ class OllamaClient:
         t0 = time.monotonic()
         try:
             resp = self._http.post("/api/chat", json=body)
+        except httpx.ConnectTimeout as e:  # cannot even connect: Ollama is down, not slow
+            raise LlmUnavailable(f"ollama unreachable: {type(e).__name__}") from None
+        except httpx.TimeoutException as e:
+            raise LlmTimeout(f"ollama: no answer within {self.timeout:g} s ({type(e).__name__})") from None
         except httpx.HTTPError as e:
             raise LlmUnavailable(f"ollama unreachable: {type(e).__name__}") from None
         if resp.status_code != 200:

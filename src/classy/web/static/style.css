@@ -63,6 +63,9 @@ legend { font-weight: 600; padding: 0 8px; }
 .field { display: grid; gap: 8px; align-content: start; }
 .field.wide { grid-column: 1 / -1; }
 .field.check { align-content: center; }
+.schedules { display: grid; grid-template-columns: repeat(auto-fill, minmax(256px, 1fr)); gap: 8px 24px; }
+.schedule { display: flex; gap: 8px; align-items: center; }
+.lbl { display: block; }
 .field .hint { margin: 0; }
 .field input:not([type=checkbox]), .field select, textarea { width: 100%; }
 label.inline, .field.check label { display: flex; gap: 8px; align-items: center; }

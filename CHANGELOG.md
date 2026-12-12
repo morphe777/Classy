@@ -3,7 +3,16 @@
 Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [SemVer](https://semver.org/lang/fr/).
 
 ## [Unreleased]
+
+## [0.3.0] - 2026-12-12
+### Added
+- Plusieurs planifications (crons), chacune activable par une case (D-28).
+
+### Fixed
+- Un délai dépassé par Ollama sur une note ne fait plus échouer tout le run : la note passe en erreur (motif *timeout*) et le run continue ; les notes en erreur passent en dernier au run suivant (D-29).
+
 ### Changed
+- Ollama injoignable : le run finit en `incomplete` (reprise au run suivant) au lieu de `failed` (D-29).
 - Icônes dans `images/` à la racine (règle de livraison) : `icon.svg` est la source, servie par l'interface ; `favicon.ico`, `apple-touch-icon.png` et `icon-512.png` en sont générés par `tools/icons/render.py`.
 
 ## [0.2.1] - 2026-12-12

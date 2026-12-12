@@ -22,7 +22,18 @@ from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
 from classy import __version__
-from classy.config import FIELDS, GROUPS, SECRETS, Boot, ConfigError, Settings, SettingsStore, parse_form
+from classy.config import (
+    FIELDS,
+    GROUPS,
+    MAX_SCHEDULES,
+    SECRETS,
+    Boot,
+    ConfigError,
+    Settings,
+    SettingsStore,
+    parse_form,
+    schedules_from_form,
+)
 from classy.db import Database
 from classy.domain.categories import Catalog
 from classy.kura import KuraError
@@ -40,6 +51,7 @@ MOTIVE_TEXT = {
     "split": "Mixed content: note to split",
     "human_disagrees": "Differs from your classification",
     "too_large": "Note too large to read",
+    "timeout": "Ollama did not answer in time (long note or slow model)",
 }
 
 
@@ -311,6 +323,7 @@ def create_app(
             fields=FIELDS,
             groups=GROUPS,
             secrets=SECRETS,
+            max_schedules=MAX_SCHEDULES,
             saved=store.get(),
             models=status.ollama_models(),
             active_categories=[c.name for c in Catalog(db.catalog()).active],
@@ -332,8 +345,12 @@ def create_app(
         try:
             new = parse_form(form, current)
         except ConfigError as e:
-            typed = {f.name: form.get(f.name, "") for f in FIELDS if f.name not in SECRETS}
-            shown = Settings(**{**{k: getattr(current, k) for k in SECRETS}, **_keep_types(typed, current)})
+            typed = {f.name: form.get(f.name, "") for f in FIELDS if f.name not in SECRETS | {"schedules"}}
+            shown = Settings(
+                **{k: getattr(current, k) for k in SECRETS},
+                **_keep_types(typed, current),
+                schedules=schedules_from_form(form),
+            )
             return admin_page(request, shown, code=400, error=str(e))
         changed = store.save(new)
         on_saved(new)

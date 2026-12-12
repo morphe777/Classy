@@ -92,11 +92,11 @@ def test_D16_failure_retried_hourly_and_alerted_once(env):
     s = Scheduler(runner, db, "0 3 * * *", "Europe/Paris", clock=clock)
     llm.unavailable = True
     clock.t = at(2027, 1, 1, 3, 0, 10)
-    assert s.tick() == "failed" and len(alerts.messages) == 1
+    assert s.tick() == "incomplete" and len(alerts.messages) == 1
     clock.t = at(2027, 1, 1, 3, 30)
     assert s.tick() is None  # less than an hour
     clock.t = at(2027, 1, 1, 4, 1)
-    assert s.tick() == "failed" and len(alerts.messages) == 1  # retried, not re-alerted
+    assert s.tick() == "incomplete" and len(alerts.messages) == 1  # retried, not re-alerted
     llm.unavailable = False
     clock.t = at(2027, 1, 1, 5, 2)
     assert s.tick() == "success" and db.get_meta(META_DONE) == at(2027, 1, 1, 3, 0).isoformat()
@@ -133,3 +133,27 @@ def test_d26_slot_passed_while_not_configured_is_skipped(env):
     assert s.tick() is None and llm.calls == 0
     clock.t = at(2027, 1, 1, 3, 0, 30)
     assert s.tick() == "success"
+
+
+# -- D-28: several schedules, enabled ones only -----------------------------------------------
+def test_d28_latest_slot_of_the_enabled_crons_runs(env):
+    db, llm, _, clock, runner = env
+    clock.t = at(2026, 12, 31, 1, 0)
+    s = Scheduler(runner, db, ["0 3 * * *", "0 13 * * *"], "Europe/Paris", clock=clock)
+    assert s.next_run() == at(2026, 12, 31, 3, 0)
+    clock.t = at(2026, 12, 31, 3, 0, 30)
+    assert s.tick() == "success"
+    clock.t = at(2026, 12, 31, 12, 0)
+    assert s.tick() is None and s.next_run() == at(2026, 12, 31, 13, 0)
+    clock.t = at(2026, 12, 31, 13, 0, 30)
+    assert s.tick() == "success"
+
+
+def test_d28_no_enabled_schedule_means_no_scheduled_run(env):
+    db, llm, _, clock, runner = env
+    clock.t = at(2026, 12, 31, 1, 0)
+    s = Scheduler(runner, db, [], "Europe/Paris", clock=clock)
+    clock.t = at(2026, 12, 31, 3, 0, 30)
+    assert s.tick() is None and s.next_run() is None and llm.calls == 0
+    s.reschedule(["0 3 * * *"], "Europe/Paris")  # enabled at 03:00:30: today's 03:00 is not run late
+    assert s.tick() is None and llm.calls == 0

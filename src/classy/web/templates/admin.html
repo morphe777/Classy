@@ -19,8 +19,24 @@
     <div class="fields">
     {% for f in fields if f.group == group %}
       {% set v = values[f.name] %}
-      <div class="field {{ 'wide' if f.kind == 'pem' }}{{ ' check' if f.kind == 'bool' }}">
-      {% if f.kind == 'bool' %}
+      <div class="field {{ 'wide' if f.kind in ('pem', 'schedules') }}{{ ' check' if f.kind == 'bool' }}">
+      {% if f.kind == 'schedules' %}
+        <span class="lbl">{{ f.label }}</span>
+        <div class="schedules">
+        {% for x in v %}
+          <div class="schedule">
+            <input type="checkbox" name="schedule_on_{{ loop.index0 }}" aria-label="Enabled: {{ x.cron }}" {{ 'checked' if x.enabled }}>
+            <input id="schedule_cron_{{ loop.index0 }}" name="schedule_cron_{{ loop.index0 }}" value="{{ x.cron }}" aria-label="Cron" spellcheck="false">
+          </div>
+        {% endfor %}
+        {% if v | length < max_schedules %}
+          <div class="schedule">
+            <input type="checkbox" name="schedule_on_{{ v | length }}" aria-label="Enabled: new schedule" checked>
+            <input id="schedule_cron_{{ v | length }}" name="schedule_cron_{{ v | length }}" value="" aria-label="New cron" placeholder="Add: e.g. 0 13 * * 1-5" spellcheck="false">
+          </div>
+        {% endif %}
+        </div>
+      {% elif f.kind == 'bool' %}
         <label><input type="checkbox" name="{{ f.name }}" {{ 'checked' if v }}> {{ f.label }}</label>
       {% else %}
         <label for="{{ f.name }}">{{ f.label }}</label>

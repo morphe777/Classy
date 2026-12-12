@@ -23,6 +23,7 @@ class Motive(StrEnum):
     SPLIT = "split"  # M6
     HUMAN_DISAGREES = "human_disagrees"  # M1
     TOO_LARGE = "too_large"  # D-14
+    TIMEOUT = "timeout"  # R1: Ollama did not answer in time for this note
 
 
 @dataclass(frozen=True)

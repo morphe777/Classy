@@ -37,7 +37,8 @@ class SyncPlan:
 
 def plan(index: list[IndexItem], known: dict[str, Known], reclassify_all: bool = False) -> SyncPlan:
     """S1 new or changed → classify; S2 same hash under a vanished path → rename, no LLM; S3 vanished → purge;
-    S4 an index entry without hash is always classified and never matched as a rename."""
+    S4 an index entry without hash is always classified and never matched as a rename; S5 notes in error
+    last time are classified last."""
     out = SyncPlan()
     in_index = {i.path for i in index}
     vanished = {p: k for p, k in known.items() if p not in in_index}
@@ -68,6 +69,8 @@ def plan(index: list[IndexItem], known: dict[str, Known], reclassify_all: bool =
             out.unchanged += 1
 
     out.purges = sorted(vanished)  # S3
+    # S5 (R2): notes that failed last time come last, so that one hard note never blocks the others.
+    out.to_classify.sort(key=lambda i: i.path in known and known[i.path].status == "error")
     return out
 
 
