@@ -4,6 +4,10 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [Sem
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-12
+### Added
+- Icône de Classy (note étiquetée) : barre du haut, favicon (16, 32, 48 px), icône iPhone (180 px), PNG 512×512 (`install/icon-512.png`).
+
 ## [0.2.0] - 2026-12-12
 ### Changed
 - Tous les réglages se font dans Administration (Kura, Ollama, modèle, classement, planification, alertes, logs), stockés en base, pris au run suivant (D-26). La stack ne garde que l'IP publiée et le dossier de la console.

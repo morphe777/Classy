@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Classy</title>
+  <rect width="64" height="64" rx="14" fill="#2952cc"/>
+  <!-- the note -->
+  <path d="M15 10 H38 L47 19 V54 H15 Z" fill="#f7f7f8"/>
+  <path d="M38 10 V19 H47 Z" fill="#b9c6ee"/>
+  <rect x="20" y="25" width="20" height="3" rx="1.5" fill="#b9c6ee"/>
+  <rect x="20" y="32" width="16" height="3" rx="1.5" fill="#b9c6ee"/>
+  <!-- its category label -->
+  <path d="M30 40 H50 L56 46 L50 52 H30 Z" fill="#f2b33d"/>
+  <circle cx="35" cy="46" r="2.2" fill="#2952cc"/>
+</svg>

@@ -267,3 +267,13 @@ def test_logout(env):
     csrf = login(client)
     client.post("/logout", data={"csrf": csrf})
     assert client.get("/review", follow_redirects=False).status_code == 303
+
+
+def test_icons_are_served_without_login(env):
+    client, *_ = env
+    page = client.get("/login").text
+    for path, kind in (("/static/favicon.ico", "image/"), ("/static/icon.svg", "image/svg"),
+                       ("/static/apple-touch-icon.png", "image/png")):  # fmt: skip
+        assert f'href="{path}"' in page or f'src="{path}"' in page
+        r = client.get(path)
+        assert r.status_code == 200 and r.headers["content-type"].startswith(kind), path
