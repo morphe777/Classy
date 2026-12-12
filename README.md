@@ -31,7 +31,9 @@ ailleurs qu'à Ollama, et n'apparaît jamais dans les logs ni dans les alertes.
 5. **Résumé** et **alerte Telegram** s'il y a du nouveau (chemins et compteurs seulement).
 
 La reprise après une coupure est implicite : chaque note est enregistrée dès qu'elle est traitée, le run
-suivant ne refait que le reste. Les règles et leurs raisons sont dans `docs/DECISIONS.md`.
+suivant ne refait que le reste. Une note pour laquelle Ollama dépasse le délai passe en erreur et le run
+continue ; les notes en erreur sont retentées en dernier au run suivant. Ollama arrêté : le run s'arrête en
+`incomplete` et reprend au suivant. Les règles et leurs raisons sont dans `docs/DECISIONS.md`.
 
 ## Prérequis côté Kura
 
@@ -92,7 +94,7 @@ Ollama tourne **hors Docker** : Docker Desktop pour Mac n'a pas accès au GPU (M
 | Kura | URL MCP, jeton de Classy (**secret** : jamais réaffiché), CA privée (PEM collé) |
 | Ollama | URL (`http://host.docker.internal:11434` par défaut), modèle (liste des modèles installés), passages (3), température (0.2), `num_ctx` (16 384), `keep_alive` (10m), délai par appel, mélange des catégories |
 | Classement | seuil de confiance (0.66 = 2 passages sur 3), catégorie de repli (la plus sensible par défaut) |
-| Planification | cron (`0 3 * * *`), fuseau horaire (`Europe/Paris`) |
+| Planification | jusqu'à 10 crons, chacun avec sa case « actif » (`0 3 * * *` par défaut), fuseau horaire (`Europe/Paris`) |
 | Alertes | Telegram : jeton du bot (**secret**) et chat id, bouton « Send a test alert » ; URL publique de Classy |
 | Logs | Graylog (GELF UDP, hôte et port), niveau |
 
