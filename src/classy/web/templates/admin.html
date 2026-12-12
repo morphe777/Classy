@@ -3,21 +3,68 @@
 {% block title %}Administration{% endblock %}
 {% block content %}
 <h1>Administration</h1>
-<h2>Connections</h2>
 <table class="stats">
   <tbody>
-    <tr><th>Kura</th><td>{% if kura %}<span class="tag ok">reachable</span> version {{ kura }}{% else %}<span class="tag bad">unreachable</span>{% endif %}</td></tr>
+    <tr><th>Kura</th><td>{% if kura %}<span class="tag ok">reachable</span> version {{ kura }}{% elif not configured %}<span class="tag warn">not configured</span>{% else %}<span class="tag bad">unreachable</span>{% endif %}</td></tr>
     <tr><th>Ollama</th><td>{% if ollama %}<span class="tag ok">reachable</span> version {{ ollama }}{% else %}<span class="tag bad">unreachable</span>{% endif %}</td></tr>
   </tbody>
 </table>
 
-<h2>Configuration</h2>
-<p class="hint">Set by environment variables (see README). Secrets are never shown.</p>
-<table class="stats">
-  <tbody>
-    {% for k, v in conf.items() %}<tr><th>{{ k }}</th><td>{{ v }}</td></tr>{% endfor %}
-  </tbody>
-</table>
+{% if error %}<p class="banner error" role="alert">Not saved. {{ error }}</p>{% endif %}
+<form method="post" action="/admin" class="settings">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% for group in groups %}
+  <fieldset>
+    <legend>{{ group }}</legend>
+    <div class="fields">
+    {% for f in fields if f.group == group %}
+      {% set v = values[f.name] %}
+      <div class="field {{ 'wide' if f.kind == 'pem' }}{{ ' check' if f.kind == 'bool' }}">
+      {% if f.kind == 'bool' %}
+        <label><input type="checkbox" name="{{ f.name }}" {{ 'checked' if v }}> {{ f.label }}</label>
+      {% else %}
+        <label for="{{ f.name }}">{{ f.label }}</label>
+        {% if f.kind == 'secret' %}
+          <input id="{{ f.name }}" name="{{ f.name }}" type="password" autocomplete="off"
+            placeholder="{{ 'Set: leave empty to keep' if saved[f.name] else 'Not set' }}">
+          {% if saved[f.name] %}<label class="inline"><input type="checkbox" name="clear_{{ f.name }}"> Remove</label>{% endif %}
+        {% elif f.kind == 'pem' %}
+          <textarea id="{{ f.name }}" name="{{ f.name }}" rows="6" spellcheck="false"
+            placeholder="-----BEGIN CERTIFICATE-----">{{ v }}</textarea>
+        {% elif f.kind == 'model' %}
+          <input id="{{ f.name }}" name="{{ f.name }}" value="{{ v }}" list="models" required>
+          <datalist id="models">{% for m in models %}<option value="{{ m }}">{% endfor %}</datalist>
+        {% elif f.kind == 'category' and active_categories %}
+          <select id="{{ f.name }}" name="{{ f.name }}">
+            <option value="" {{ 'selected' if not v }}>(most sensitive)</option>
+            {% for c in active_categories %}<option {{ 'selected' if c == v }}>{{ c }}</option>{% endfor %}
+          </select>
+        {% elif f.kind == 'choice' %}
+          <select id="{{ f.name }}" name="{{ f.name }}">
+            {% for c in f.choices %}<option {{ 'selected' if c == v }}>{{ c }}</option>{% endfor %}
+          </select>
+        {% else %}
+          <input id="{{ f.name }}" name="{{ f.name }}" value="{{ v }}"
+            {% if f.kind in ('int', 'float') %}inputmode="decimal"{% endif %}>
+        {% endif %}
+      {% endif %}
+        {% if f.help %}<p class="hint">{{ f.help }}</p>{% endif %}
+      </div>
+    {% endfor %}
+    </div>
+  </fieldset>
+  {% endfor %}
+  <div class="row">
+    <button type="submit">Save</button>
+    <p class="hint">Applies from the next run; schedule and logs at once.</p>
+  </div>
+</form>
+
+<form method="post" action="/admin/test-alert" class="row">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <button type="submit" class="secondary">Send a test alert</button>
+  <p class="hint">With the saved Telegram settings.</p>
+</form>
 
 <h2>Kura categories <span class="hint">(as of the last run)</span></h2>
 {% if categories %}

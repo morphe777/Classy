@@ -169,8 +169,8 @@ def render(reports: list[Report], catalog: Catalog, out: TextIO) -> None:
 
 
 def cmd_eval(settings: Settings, ref: str, models: list[str], passes: int | None, json_out: str) -> int:
-    kura = KuraClient(settings.kura_url, settings.kura_token, settings.kura_ca_file)
     try:
+        kura = KuraClient(settings.kura_url, settings.kura_token, settings.kura_ca_pem)
         catalog = Catalog(kura.list_categories())
         reference = read_reference(ref, catalog)
         texts: dict[str, str] = {}

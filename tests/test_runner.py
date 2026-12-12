@@ -256,3 +256,41 @@ def test_one_run_at_a_time_across_processes(env, tmp_path):
     with pytest.raises(RunBusy):
         runner.run("manual")
     assert not runner.busy  # the thread lock was released
+
+
+# -- D-26: settings from Administration apply at the next run ----------------------------------
+def test_d26_settings_apply_at_the_next_run_and_are_recorded():
+    from classy.config import Settings
+    from classy.runner import RunConfig
+
+    db = Database(":memory:")
+    kura = FakeKura(CATS, {"a.md": FakeNote("docker")})
+    current = {"s": Settings(model="model-a", passes=1)}
+
+    def configure() -> RunConfig:
+        s = current["s"]
+        clf = Classifier(ScriptedLlm(keyword_rule), s.model, s.passes, s.num_ctx, seed=1)
+        return RunConfig(kura, clf, ListAlerter(), s.threshold, "", "", s.run_snapshot())
+
+    runner = Runner(db, kura, Classifier(ScriptedLlm(keyword_rule), "boot", 1, 4096), ListAlerter(), 0.67, "", now,
+                    configure=configure)  # fmt: skip
+    runner.run("manual")
+    current["s"] = Settings(model="model-b", passes=3)
+    runner.run("reclassify_all")
+    first, second = reversed(db.runs())
+    assert (first.config["model"], second.config["model"], second.config["passes"]) == ("model-a", "model-b", 3)
+    assert db.get_note("a.md").model == "model-b" and "kura_token" not in second.config
+
+
+def test_d26_no_run_while_not_configured():
+    from classy.runner import NotConfigured
+
+    def configure():
+        raise NotConfigured
+
+    db = Database(":memory:")
+    runner = Runner(db, FakeKura(CATS), Classifier(ScriptedLlm(keyword_rule), "f", 1, 4096), ListAlerter(), 0.67,
+                    "", now, configure=configure)  # fmt: skip
+    with pytest.raises(NotConfigured):
+        runner.run("manual")
+    assert db.runs() == [] and not runner.busy  # the lock is released

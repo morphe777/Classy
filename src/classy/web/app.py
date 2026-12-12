@@ -22,11 +22,11 @@ from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
 from classy import __version__
-from classy.config import Settings
+from classy.config import FIELDS, GROUPS, SECRETS, Boot, ConfigError, Settings, SettingsStore, parse_form
 from classy.db import Database
 from classy.domain.categories import Catalog
 from classy.kura import KuraError
-from classy.runner import RunBusy, Runner
+from classy.runner import NotConfigured, RunBusy, Runner
 from classy.web import auth
 
 log = logging.getLogger("classy.web")
@@ -50,6 +50,8 @@ class Route:
 
 ROUTES: tuple[Route, ...] = (
     Route("GET", "/healthz", "public"),
+    Route("GET", "/setup", "public"),
+    Route("POST", "/setup", "public"),
     Route("GET", "/login", "public"),
     Route("POST", "/login", "public"),
     Route("POST", "/logout", "session"),
@@ -60,6 +62,8 @@ ROUTES: tuple[Route, ...] = (
     Route("GET", "/runs", "session"),
     Route("POST", "/runs", "session"),
     Route("GET", "/admin", "session"),
+    Route("POST", "/admin", "session"),
+    Route("POST", "/admin/test-alert", "session"),
 )
 PUBLIC = {(r.method, r.path) for r in ROUTES if r.access == "public"}
 
@@ -71,9 +75,18 @@ class Status:
     kura_version: Callable[[], str | None]
     ollama_version: Callable[[], str | None]
     next_run: Callable[[], str | None]
+    ollama_models: Callable[[], list[str]] = list
+    send_test_alert: Callable[[], None] = lambda: None
 
 
-def create_app(settings: Settings, db: Database, runner: Runner, status: Status) -> FastAPI:
+def create_app(
+    boot: Boot,
+    db: Database,
+    runner: Runner,
+    status: Status,
+    store: SettingsStore,
+    on_saved: Callable[[Settings], None] = lambda s: None,
+) -> FastAPI:
     app = FastAPI(title="Classy", docs_url=None, redoc_url=None, openapi_url=None)
     templates = Jinja2Templates(directory=str(HERE / "templates"))
     templates.env.globals.update(version=__version__, motive_text=MOTIVE_TEXT)
@@ -113,16 +126,22 @@ def create_app(settings: Settings, db: Database, runner: Runner, status: Status)
         session_cookie="classy_session",
         max_age=12 * 3600,
         same_site="strict",
-        https_only=settings.secure_cookies,
+        https_only=boot.secure_cookies,
     )
+    # D-27: first launch, no password yet: a one-time code, shown only in the container logs.
+    app.state.setup_code = None if auth.has_password(db) else auth.new_setup_code()
+    if app.state.setup_code:
+        log.warning("first launch: open /setup with this code", extra={"setup_code": app.state.setup_code})
 
-    def page(request: Request, name: str, **ctx: Any) -> HTMLResponse:
+    def page(request: Request, name: str, code: int = 200, **ctx: Any) -> HTMLResponse:
         counts = db.status_counts()
         flash = request.session.pop("flash", None)
         return templates.TemplateResponse(
             request,
             name,
-            {
+            status_code=code,
+            context={
+                "configured": store.get().configured,
                 "csrf": request.session.get("csrf", ""),
                 "counts": counts,
                 "flash": flash,
@@ -141,21 +160,54 @@ def create_app(settings: Settings, db: Database, runner: Runner, status: Status)
     def healthz() -> JSONResponse:
         return JSONResponse({"status": "ok", "version": __version__})
 
-    @app.get("/login", response_class=HTMLResponse)
-    def login_form(request: Request) -> HTMLResponse:
-        return page(request, "login.html", has_password=auth.has_password(db), error=None)
+    def start_session(request: Request) -> RedirectResponse:
+        request.session.clear()
+        request.session.update(user="admin", csrf=secrets.token_urlsafe(32))
+        return RedirectResponse("/review" if store.get().configured else "/admin", status_code=303)
+
+    @app.get("/setup", response_model=None)
+    def setup_form(request: Request) -> Response:
+        if auth.has_password(db):
+            return RedirectResponse("/login", status_code=303)
+        return page(request, "setup.html", error=None, min_length=auth.MIN_LENGTH)
+
+    @app.post("/setup", response_model=None)
+    def setup(request: Request, code: str = Form(""), password: str = Form(""), again: str = Form("")) -> Response:
+        """D-27: the first password, with the code from the logs. The code works once."""
+        if auth.has_password(db) or not app.state.setup_code:
+            return RedirectResponse("/login", status_code=303)
+        if not auth.same_code(code, app.state.setup_code):
+            time.sleep(1.0)  # slows guessing
+            log.warning("setup code refused")
+            error = "Wrong code: copy it from the container logs."
+        elif password != again:
+            error = "The two passwords differ."
+        else:
+            try:
+                auth.set_password(db, password)
+            except ValueError as e:
+                error = f"Password: {e}."
+            else:
+                app.state.setup_code = None
+                log.info("password set on the setup page")
+                return start_session(request)
+        return page(request, "setup.html", code=400, error=error, min_length=auth.MIN_LENGTH)
+
+    @app.get("/login", response_model=None)
+    def login_form(request: Request) -> Response:
+        if not auth.has_password(db):
+            return RedirectResponse("/setup", status_code=303)
+        return page(request, "login.html", error=None)
 
     @app.post("/login", response_model=None)
     def login(request: Request, password: str = Form("")) -> Response:
         if not auth.has_password(db):
-            return page(request, "login.html", has_password=False, error=None)
+            return RedirectResponse("/setup", status_code=303)
         if not auth.check_password(db, password):
             time.sleep(1.0)  # slows guessing; argon2 does the rest
             log.warning("login failed")
-            return page(request, "login.html", has_password=True, error="Wrong password.")
-        request.session.clear()
-        request.session.update(user="admin", csrf=secrets.token_urlsafe(32))
-        return RedirectResponse("/review", status_code=303)
+            return page(request, "login.html", error="Wrong password.")
+        return start_session(request)
 
     # -- session ----------------------------------------------------------------------------
     @app.post("/logout")
@@ -165,7 +217,7 @@ def create_app(settings: Settings, db: Database, runner: Runner, status: Status)
 
     @app.get("/")
     def home() -> RedirectResponse:
-        return RedirectResponse("/review", status_code=303)
+        return RedirectResponse("/review" if store.get().configured else "/admin", status_code=303)
 
     @app.get("/review", response_class=HTMLResponse)
     def review(request: Request) -> HTMLResponse:
@@ -175,7 +227,7 @@ def create_app(settings: Settings, db: Database, runner: Runner, status: Status)
             rows=db.notes_by_status("review"),
             errors=db.notes_by_status("error"),
             categories=Catalog(db.catalog()).active,
-            threshold=settings.threshold,
+            threshold=store.get().threshold,
         )
 
     @app.get("/disagreements", response_class=HTMLResponse)
@@ -208,6 +260,8 @@ def create_app(settings: Settings, db: Database, runner: Runner, status: Status)
         try:
             runner.human_classify(path, cat.name)
             flash(request, "ok", f"{path} → {cat.name} (your classification).")
+        except NotConfigured:
+            flash(request, "error", "Classy is not configured: set Kura in Administration.")
         except KuraError as e:
             if e.code == "conflict":
                 flash(request, "error", f"{path} changed in the vault: it will be classified again at the next run.")
@@ -239,33 +293,78 @@ def create_app(settings: Settings, db: Database, runner: Runner, status: Status)
             flash(request, "ok", f"Run #{run_id} started.")
         except RunBusy:
             flash(request, "error", "A run is already in progress.")
+        except NotConfigured:
+            flash(request, "error", "Classy is not configured: set Kura in Administration.")
         return RedirectResponse("/runs", status_code=303)
 
-    @app.get("/admin", response_class=HTMLResponse)
-    def admin(request: Request) -> HTMLResponse:
-        conf = {
-            "Kura URL": settings.kura_url or "(not set)",
-            "Kura token": "set" if settings.kura_token else "(not set)",
-            "Kura CA file": settings.kura_ca_file or "(system CAs)",
-            "Ollama URL": settings.ollama_url,
-            "Model": settings.model,
-            "Passes (N)": settings.passes,
-            "Temperature": settings.temperature,
-            "num_ctx": settings.num_ctx,
-            "keep_alive": settings.keep_alive,
-            "Confidence threshold": settings.threshold,
-            "Fallback category": settings.fallback_category or "(most sensitive)",
-            "Schedule (cron)": f"{settings.cron} ({settings.tz})",
-            "Alerts": "Telegram" if settings.telegram_bot_token else "(none: logged only)",
-            "Graylog": f"{settings.gelf_host}:{settings.gelf_port}" if settings.gelf_host else "(off)",
-        }
+    def admin_page(request: Request, values: Settings, code: int = 200, error: str | None = None) -> HTMLResponse:
         return page(
             request,
             "admin.html",
-            conf=conf,
+            code=code,
+            error=error,
+            values=values,
+            fields=FIELDS,
+            groups=GROUPS,
+            secrets=SECRETS,
+            saved=store.get(),
+            models=status.ollama_models(),
+            active_categories=[c.name for c in Catalog(db.catalog()).active],
             kura=status.kura_version(),
             ollama=status.ollama_version(),
             categories=db.catalog(),
         )
 
+    @app.get("/admin", response_class=HTMLResponse)
+    def admin(request: Request) -> HTMLResponse:
+        return admin_page(request, store.get())
+
+    @app.post("/admin", response_class=HTMLResponse)
+    async def save_admin(request: Request) -> Response:
+        """D-26: the settings form. Saved settings apply at the next run; logs and schedule at once."""
+        form = {k: str(v) for k, v in (await request.form()).items()}
+        current = store.get()
+        try:
+            new = parse_form(form, current)
+        except ConfigError as e:
+            typed = {f.name: form.get(f.name, "") for f in FIELDS if f.name not in SECRETS}
+            shown = Settings(**{**{k: getattr(current, k) for k in SECRETS}, **_keep_types(typed, current)})
+            return admin_page(request, shown, code=400, error=str(e))
+        changed = store.save(new)
+        on_saved(new)
+        log.info("settings saved", extra={"fields": ",".join(changed)})
+        flash(request, "ok", "Settings saved: they apply from the next run." if changed else "Nothing changed.")
+        return RedirectResponse("/admin", status_code=303)
+
+    @app.post("/admin/test-alert")
+    def test_alert(request: Request) -> RedirectResponse:
+        if not store.get().telegram_bot_token:
+            flash(request, "error", "No Telegram bot set: the alert would only go to the logs.")
+            return RedirectResponse("/admin", status_code=303)
+        try:
+            status.send_test_alert()
+            flash(request, "ok", "Test alert sent: check Telegram.")
+        except Exception as e:
+            flash(request, "error", f"Alert failed ({type(e).__name__}): check the bot token and chat id.")
+            log.warning("test alert failed", extra={"error": type(e).__name__})
+        return RedirectResponse("/admin", status_code=303)
+
     return app
+
+
+def _keep_types(typed: dict[str, str], current: Settings) -> dict[str, Any]:
+    """Re-shows what was typed after a refused save; a value that is not of the field's type keeps
+    the saved one (the error message names the field)."""
+    out: dict[str, Any] = {}
+    for name, raw in typed.items():
+        old = getattr(current, name)
+        if isinstance(old, bool):
+            out[name] = raw.lower() in ("on", "true", "1")
+        elif isinstance(old, int | float):
+            try:
+                out[name] = type(old)(raw.replace(",", "."))
+            except ValueError:
+                out[name] = old
+        else:
+            out[name] = raw
+    return out

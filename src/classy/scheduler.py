@@ -1,5 +1,7 @@
 """Scheduled runs (D-16): cron in the TZ time zone; a failed slot is retried every hour until the next
-slot; a missed slot (service stopped) is caught up at start. The slot counts as done only on success."""
+slot; a missed slot (service stopped) is caught up at start. The slot counts as done only on success.
+D-26: a schedule changed in Administration starts from its next slot (no catch-up of a slot that the
+change itself creates); no run while Classy is not configured."""
 
 from __future__ import annotations
 
@@ -51,20 +53,33 @@ class Scheduler:
         tz: str,
         clock: Callable[[], datetime] | None = None,
         tick_s: float = 30.0,
+        ready: Callable[[], bool] = lambda: True,
     ) -> None:
         if not croniter.is_valid(cron):
-            raise ValueError(f"invalid CLASSY_CRON: {cron!r}")
+            raise ValueError(f"invalid cron: {cron!r}")
         self.runner = runner
         self.db = db
         self.cron = cron
         self.zone = ZoneInfo(tz)
         self.clock = clock or (lambda: datetime.now(self.zone))
+        self.ready = ready
         self.tick_s = tick_s
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._last_attempt: datetime | None = None
         if self.db.get_meta(META_DONE) is None:  # fresh install: nothing to catch up before it
             self.db.set_meta(META_DONE, previous_slot(cron, self.clock()).isoformat())
+
+    def reschedule(self, cron: str, tz: str) -> None:
+        """D-26: new schedule from Administration. The latest slot of the new schedule counts as done."""
+        if (cron, tz) == (self.cron, self.zone.key):
+            return
+        if not croniter.is_valid(cron):
+            raise ValueError(f"invalid cron: {cron!r}")
+        self.cron, self.zone = cron, ZoneInfo(tz)
+        self.db.set_meta(META_DONE, previous_slot(cron, self.clock()).isoformat())
+        self._last_attempt = None
+        log.info("schedule changed")
 
     def next_run(self) -> datetime:
         return next_slot(self.cron, self.clock())
@@ -89,6 +104,9 @@ class Scheduler:
         now = self.clock()
         slot = due(self.cron, now, self.db.get_meta(META_DONE), self._last_attempt)
         if slot is None:
+            return None
+        if not self.ready():  # D-26: a slot passed while not configured is skipped, not caught up later
+            self.db.set_meta(META_DONE, slot.isoformat())
             return None
         self._last_attempt = now
         first_failure = self.db.get_meta(META_FAILED) != slot.isoformat()

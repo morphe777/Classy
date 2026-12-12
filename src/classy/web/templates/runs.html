@@ -32,7 +32,7 @@
 <h2>History</h2>
 {% if runs %}
 <table>
-  <thead><tr><th class="num">#</th><th>Kind</th><th>Started</th><th>Status</th><th class="num">Classified</th><th class="num">Written</th><th class="num">Review</th><th class="num">Errors</th><th class="num">Renamed</th><th class="num">Purged</th><th class="num">Duration</th><th>Error</th></tr></thead>
+  <thead><tr><th class="num">#</th><th>Kind</th><th>Started</th><th>Status</th><th>Model</th><th class="num">Classified</th><th class="num">Written</th><th class="num">Review</th><th class="num">Errors</th><th class="num">Renamed</th><th class="num">Purged</th><th class="num">Duration</th><th>Error</th></tr></thead>
   <tbody>
   {% for r in runs %}
     <tr>
@@ -40,6 +40,7 @@
       <td>{{ r.kind | replace('_', ' ') }}</td>
       <td>{{ r.started_at[:16] | replace('T', ' ') }}</td>
       <td><span class="tag {{ 'ok' if r.status == 'success' else ('warn' if r.status in ('running', 'incomplete', 'interrupted') else 'bad') }}">{{ r.status }}</span></td>
+      <td>{{ r.config.get('model', '') }}</td>
       <td class="num">{{ r.stats.get('done', 0) }} / {{ r.stats.get('to_classify', 0) }}</td>
       <td class="num">{{ r.stats.get('written', 0) }}</td>
       <td class="num">{{ r.stats.get('review', 0) + r.stats.get('disagreement', 0) }}</td>

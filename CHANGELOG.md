@@ -4,6 +4,16 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [Sem
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-12
+### Changed
+- Tous les réglages se font dans Administration (Kura, Ollama, modèle, classement, planification, alertes, logs), stockés en base, pris au run suivant (D-26). La stack ne garde que l'IP publiée et le dossier de la console.
+- CA privée de Kura : PEM collé dans Administration au lieu d'un fichier.
+- Premier mot de passe sur une page de premier lancement, protégée par un code à usage unique écrit dans les logs du conteneur (D-27).
+
+### Added
+- Liste des modèles installés dans Ollama pour choisir le modèle ; bouton « Send a test alert ».
+- Chaque run garde les réglages qui l'ont produit ; colonne Model dans Runs.
+
 ## [0.1.0] - 2026-12-05
 ### Added
 - Run : index Kura, comparaison avec la base (nouvelles, modifiées, renommées, purgées), classement note par note, reprise implicite.

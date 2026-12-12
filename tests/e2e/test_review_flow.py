@@ -13,7 +13,7 @@ import pytest
 import uvicorn
 
 from classy.classifier import Classifier
-from classy.config import Settings
+from classy.config import Boot, Settings, SettingsStore
 from classy.db import Database
 from classy.runner import Runner
 from classy.web import auth
@@ -58,8 +58,14 @@ def server(tmp_path):
         db, kura, Classifier(ScriptedLlm(rule), "qwen3.5:4b", 3, 8192, seed=3), ListAlerter(), 0.67, "", now
     )
     runner.run("scheduled")
-    status = Status(lambda: "0.6.0", lambda: "0.13.0", lambda: "2027-01-01 03:00 CET")
-    app = create_app(Settings(secure_cookies=False), db, runner, status)
+    status = Status(lambda: "0.6.0", lambda: "0.13.0", lambda: "2027-01-01 03:00 CET", lambda: ["qwen3.5:4b"])
+    store = SettingsStore(db)
+    store.save(Settings(kura_url="https://kura.test/mcp", kura_token="kura_x"))
+    app = create_app(Boot(secure_cookies=False), db, runner, status, store)
+    yield from serve(app, kura, runner)
+
+
+def serve(app, kura, runner):
     port = free_port()
     srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_config=None))
     t = threading.Thread(target=srv.run, daemon=True)
@@ -114,7 +120,7 @@ def test_review_journey(server, page):
     shot(page, "runs")
 
     page.click("text=Administration")
-    assert page.locator("text=qwen3.5:4b").count() == 1
+    assert page.input_value("#model") == "qwen3.5:4b"
     shot(page, "admin")
 
 
@@ -128,3 +134,42 @@ def test_small_screen_has_no_horizontal_overflow(server, page):
     shot(page, "review-375")
     width = page.evaluate("document.documentElement.scrollWidth")
     assert width <= 375
+
+
+@pytest.fixture
+def first_launch(tmp_path):
+    db = Database(tmp_path / "classy.db")
+    kura = FakeKura(CATS)
+    runner = Runner(db, kura, Classifier(ScriptedLlm(lambda u, n: "Technical"), "f", 1, 8192), ListAlerter(), 0.67,
+                    "", now)  # fmt: skip
+    store = SettingsStore(db)
+    app = create_app(Boot(secure_cookies=False), db, runner, Status(lambda: None, lambda: None, lambda: None), store)
+    for base, *_ in serve(app, kura, runner):
+        yield base, app, store
+
+
+def test_first_launch_setup_then_settings(first_launch, page):
+    """D-26, D-27: code from the logs → password → Administration → Kura and model saved."""
+    base, app, store = first_launch
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.goto(base + "/")
+    assert page.url.endswith("/setup")
+    page.fill("#code", app.state.setup_code)
+    page.fill("#password", PASSWORD)
+    page.fill("#again", PASSWORD)
+    shot(page, "setup")
+    page.click("button[type=submit]")
+    page.wait_for_url("**/admin")
+    page.fill("#kura_url", "https://kura.test/mcp")
+    page.fill("#kura_token", "kura_e2e_token")
+    page.fill("#model", "qwen3.5:9b")
+    page.check("input[name=shuffle_categories]")
+    page.click("button:has-text('Save')")
+    page.wait_for_url("**/admin")
+    assert page.locator("[role=status]").inner_text().startswith("Settings saved")
+    s = store.get()
+    assert (s.kura_token, s.model, s.shuffle_categories) == ("kura_e2e_token", "qwen3.5:9b", True)
+    assert page.locator("text=kura_e2e_token").count() == 0  # a secret is never shown again
+    shot(page, "admin-settings")
+    page.set_viewport_size({"width": 375, "height": 800})
+    assert page.evaluate("document.documentElement.scrollWidth") <= 375

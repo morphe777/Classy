@@ -43,6 +43,8 @@ ALLOWED_FIELDS = frozenset(
         "alert_lines",
         "kura_version",
         "slot",
+        "setup_code",  # D-27: one-time code of the first launch, useless once the password is set
+        "fields",  # names of the settings changed, never their values
         "stat_index",
         "stat_to_classify",
         "stat_renamed",

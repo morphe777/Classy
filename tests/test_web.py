@@ -8,8 +8,9 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
+from classy import __version__
 from classy.classifier import Classifier
-from classy.config import Settings
+from classy.config import Boot, Settings, SettingsStore
 from classy.db import Database
 from classy.runner import Runner
 from classy.web import auth
@@ -20,16 +21,27 @@ from tests.fakes import FakeKura, FakeNote, ListAlerter, ScriptedLlm, keyword_ru
 PASSWORD = "correct horse battery"
 
 
+BOOT = Boot(secure_cookies=False)
+CONFIGURED = Settings(kura_url="https://kura.test/mcp", kura_token="kura_secret_token")
+
+
 @pytest.fixture
-def env():
+def saved():
+    return []
+
+
+@pytest.fixture
+def env(saved):
     db = Database(":memory:")
     auth.set_password(db, PASSWORD)
+    store = SettingsStore(db)
+    store.save(CONFIGURED)
     kura = FakeKura(CATS)
     runner = Runner(
         db, kura, Classifier(ScriptedLlm(keyword_rule), "fake", 3, 4096, seed=1), ListAlerter(), 0.67, "", now
     )
-    status = Status(lambda: "0.6.0", lambda: None, lambda: "2027-01-01 03:00 CET")
-    app = create_app(Settings(secure_cookies=False), db, runner, status)
+    status = Status(lambda: "0.6.0", lambda: None, lambda: "2027-01-01 03:00 CET", lambda: ["qwen3.5:4b", "qwen3.5:9b"])
+    app = create_app(BOOT, db, runner, status, store, saved.append)
     return TestClient(app), db, kura, runner
 
 
@@ -69,15 +81,50 @@ def test_wrong_password_refused(env, monkeypatch):
     assert "Wrong password" in r.text and client.get("/review", follow_redirects=False).status_code == 303
 
 
-def test_no_password_set_explains_cli():
+def first_launch():
     db = Database(":memory:")
     runner = Runner(
         db, FakeKura(CATS), Classifier(ScriptedLlm(keyword_rule), "f", 1, 4096), ListAlerter(), 0.67, "", now
     )
-    client = TestClient(
-        create_app(Settings(secure_cookies=False), db, runner, Status(lambda: None, lambda: None, lambda: None))
-    )
-    assert "classy set-password" in client.get("/login").text
+    app = create_app(BOOT, db, runner, Status(lambda: None, lambda: None, lambda: None), SettingsStore(db))
+    return TestClient(app), app, db
+
+
+def test_d27_first_launch_goes_to_setup_and_logs_the_code(caplog):
+    caplog.set_level("WARNING")
+    client, app, _ = first_launch()
+    code = app.state.setup_code
+    assert re.fullmatch(r"[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}", code)
+    assert any(getattr(r, "setup_code", None) == code for r in caplog.records)
+    r = client.get("/review", follow_redirects=True)
+    assert r.url.path == "/setup" and "Setup code" in r.text
+
+
+def test_d27_setup_needs_the_code_then_works_once(monkeypatch):
+    monkeypatch.setattr(time, "sleep", lambda s: None)
+    client, app, db = first_launch()
+    code = app.state.setup_code
+    r = client.post("/setup", data={"code": "AAAA-AAAA-AAAA", "password": PASSWORD, "again": PASSWORD})
+    assert r.status_code == 400 and "Wrong code" in r.text and not auth.has_password(db)
+    r = client.post("/setup", data={"code": code, "password": PASSWORD, "again": "other one entirely"})
+    assert "differ" in r.text and not auth.has_password(db)
+    r = client.post("/setup", data={"code": code, "password": "short", "again": "short"})
+    assert "12 characters" in r.text and not auth.has_password(db)
+    r = client.post(
+        "/setup", data={"code": code.lower().replace("-", " "), "password": PASSWORD, "again": PASSWORD},
+        follow_redirects=False,
+    )  # fmt: skip
+    assert r.status_code == 303 and r.headers["location"] == "/admin"  # logged in, not configured yet
+    assert auth.check_password(db, PASSWORD) and app.state.setup_code is None
+    other = TestClient(client.app)
+    r = other.post("/setup", data={"code": code, "password": "x" * 20, "again": "x" * 20}, follow_redirects=False)
+    assert r.headers["location"] == "/login" and auth.check_password(db, PASSWORD)
+
+
+def test_d27_no_setup_code_once_a_password_exists(env):
+    client, *_ = env
+    assert client.app.state.setup_code is None
+    assert client.get("/setup", follow_redirects=False).headers["location"] == "/login"
 
 
 def test_post_without_csrf_refused(env):
@@ -164,7 +211,55 @@ def test_admin_shows_versions_and_hides_secrets(env):
     client, *_ = env
     login(client)
     page = client.get("/admin").text
-    assert "0.6.0" in page and "unreachable" in page and "Classy 0.1.0" in page
+    assert "0.6.0" in page and "unreachable" in page and f"Classy {__version__}" in page
+    assert "kura_secret_token" not in page and "Set: leave empty to keep" in page
+    assert '<option value="qwen3.5:9b">' in page  # models installed in Ollama
+
+
+def admin_form(client: TestClient, csrf: str, **over: str) -> dict[str, str]:
+    """The form as the browser sends it: current values, secrets empty, unchecked boxes absent."""
+    page = client.get("/admin").text
+    form = dict(re.findall(r'<input id="(\w+)" name="\1" value="([^"]*)"', page))
+    form.update(re.findall(r'<select id="(\w+)" name="\1">.*?<option selected>([^<]*)<', page, re.S))
+    return {**form, "csrf": csrf, **over}
+
+
+def test_d26_admin_saves_settings_for_the_next_run(env, saved):
+    client, db, *_ = env
+    csrf = login(client)
+    r = client.post("/admin", data=admin_form(client, csrf, model="qwen3.5:9b", cron="30 2 * * *"),
+                    follow_redirects=True)  # fmt: skip
+    assert "Settings saved" in r.text
+    s = SettingsStore(db).get()
+    assert (s.model, s.cron, s.kura_token) == ("qwen3.5:9b", "30 2 * * *", "kura_secret_token")
+    assert saved[-1].cron == "30 2 * * *"  # schedule and logs applied at once
+
+
+def test_d26_admin_refuses_an_invalid_value_and_saves_nothing(env, saved):
+    client, db, *_ = env
+    csrf = login(client)
+    r = client.post("/admin", data=admin_form(client, csrf, model="qwen3.5:9b", passes="0"))
+    assert r.status_code == 400 and "Not saved. Passes per note: 1 to 9" in r.text
+    assert 'value="qwen3.5:9b"' in r.text  # what was typed is shown again
+    assert SettingsStore(db).get().model == "qwen3.5:4b" and saved == []
+
+
+def test_d26_not_configured_shows_admin_first(env):
+    client, db, *_ = env
+    SettingsStore(db).save(Settings())
+    r = client.post("/login", data={"password": PASSWORD}, follow_redirects=False)
+    assert r.headers["location"] == "/admin"
+    assert "Classy is not configured yet" in client.get("/review").text
+
+
+def test_d26_test_alert(env):
+    client, db, *_ = env
+    csrf = login(client)
+    r = client.post("/admin/test-alert", data={"csrf": csrf}, follow_redirects=True)
+    assert "No Telegram bot set" in r.text
+    SettingsStore(db).save(Settings(**{**CONFIGURED.__dict__, "telegram_bot_token": "b", "telegram_chat_id": "1"}))
+    r = client.post("/admin/test-alert", data={"csrf": csrf}, follow_redirects=True)
+    assert "Test alert sent" in r.text
 
 
 def test_logout(env):

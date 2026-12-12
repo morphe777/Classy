@@ -106,3 +106,30 @@ def test_invalid_cron_refused(env):
     db, llm, alerts, clock, runner = env
     with pytest.raises(ValueError):
         Scheduler(runner, db, "every night", "Europe/Paris", clock=clock)
+
+
+# -- D-26: schedule changed in Administration, not configured ----------------------------------
+def test_d26_new_schedule_does_not_catch_up_the_slot_it_creates(env):
+    db, llm, _, clock, runner = env
+    clock.t = at(2026, 12, 31, 12, 0)
+    s = Scheduler(runner, db, "0 3 * * *", "Europe/Paris", clock=clock)
+    assert s.tick() is None  # 03:00 done (fresh install)
+    s.reschedule("0 11 * * *", "Europe/Paris")  # 11:00 already passed today
+    assert s.tick() is None and llm.calls == 0
+    assert s.next_run() == at(2027, 1, 1, 11, 0)
+    clock.t = at(2027, 1, 1, 11, 0, 30)
+    assert s.tick() == "success"
+
+
+def test_d26_slot_passed_while_not_configured_is_skipped(env):
+    db, llm, _, clock, runner = env
+    ready = {"v": False}
+    clock.t = at(2026, 12, 31, 2, 0)
+    s = Scheduler(runner, db, "0 3 * * *", "Europe/Paris", clock=clock, ready=lambda: ready["v"])
+    clock.t = at(2026, 12, 31, 3, 0, 30)
+    assert s.tick() is None and llm.calls == 0
+    ready["v"] = True  # configured at 10:00: the 03:00 slot is not run late
+    clock.t = at(2026, 12, 31, 10, 0)
+    assert s.tick() is None and llm.calls == 0
+    clock.t = at(2027, 1, 1, 3, 0, 30)
+    assert s.tick() == "success"

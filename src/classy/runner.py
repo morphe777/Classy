@@ -30,6 +30,23 @@ class RunBusy(Exception):
     """A run is already in progress (one run at a time)."""
 
 
+class NotConfigured(Exception):
+    """Kura is not set in Administration: no run can start (D-26)."""
+
+
+@dataclass(frozen=True)
+class RunConfig:
+    """What a run works with, built from the settings of the moment (D-26)."""
+
+    kura: KuraPort
+    classifier: Classifier
+    alerts: AlertPort
+    threshold: float
+    fallback_category: str
+    public_url: str
+    snapshot: dict[str, Any]
+
+
 class RunAborted(Exception):
     """Stops the run: Kura or Ollama is unavailable, quota reached, configuration wrong."""
 
@@ -57,8 +74,13 @@ class Runner:
         fallback_category: str,
         now: Callable[[], datetime],
         public_url: str = "",
+        configure: Callable[[], RunConfig] | None = None,
     ) -> None:
+        """`configure`, if given, is called at the start of each run and before a human action:
+        settings saved in Administration apply from then on (D-26). It raises NotConfigured."""
         self.public_url = public_url
+        self.configure = configure
+        self.snapshot: dict[str, Any] = {}
         self.db = db
         self.kura = kura
         self.classifier = classifier
@@ -91,10 +113,23 @@ class Runner:
         if not self._lock.acquire(blocking=False):
             raise RunBusy
         try:
-            return self.db.start_run(kind, self._ts())
+            self._apply()
+            return self.db.start_run(kind, self._ts(), self.snapshot)
         except RunningError:
             self._lock.release()
             raise RunBusy from None
+        except BaseException:
+            self._lock.release()
+            raise
+
+    def _apply(self) -> None:
+        """Takes the current settings (D-26). Called with the run lock held, or when no run is going on."""
+        if self.configure is None:
+            return
+        cfg = self.configure()
+        self.kura, self.classifier, self.alerts = cfg.kura, cfg.classifier, cfg.alerts
+        self.threshold, self.fallback_category, self.public_url = cfg.threshold, cfg.fallback_category, cfg.public_url
+        self.snapshot = cfg.snapshot
 
     def _guarded(self, run_id: int, kind: str, alert_failure: bool = True) -> RunResult:
         self.current_run = run_id
@@ -172,7 +207,9 @@ class Runner:
             return most_sensitive(catalog.active)
         cat = catalog.get(self.fallback_category)
         if cat is None or cat.replaced_by:
-            raise RunAborted(f"CLASSY_FALLBACK_CATEGORY {self.fallback_category!r} is not an active Kura category")
+            raise RunAborted(
+                f"fallback category {self.fallback_category!r} is not an active Kura category (Administration)"
+            )
         return cat
 
     def _process(self, item: IndexItem, catalog: Catalog, fallback: Category) -> str:
@@ -297,6 +334,8 @@ class Runner:
         row = self.db.get_note(path)
         if row is None:
             raise KeyError(path)
+        if not self.busy:  # during a run, the run's Kura client is the current one
+            self._apply()
         res = self.kura.set_classification(path, category, 1.0, "human", row.hash)
         canon = str(res.get("category") or category)
         self.db.save_note(

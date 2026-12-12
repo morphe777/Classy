@@ -19,11 +19,15 @@ kura_env = pytest.mark.skipif(not os.environ.get("CLASSY_KURA_URL"), reason="CLA
 ollama_env = pytest.mark.skipif(not os.environ.get("CLASSY_OLLAMA_URL"), reason="CLASSY_OLLAMA_URL not set")
 
 
+def _ca_pem() -> str:
+    """Tests only: the PEM file named by CLASSY_KURA_CA_FILE (Classy itself takes it in Administration)."""
+    path = os.environ.get("CLASSY_KURA_CA_FILE", "")
+    return open(path, encoding="ascii").read() if path else ""
+
+
 @pytest.fixture
 def kura():
-    c = KuraClient(
-        os.environ["CLASSY_KURA_URL"], os.environ["CLASSY_KURA_TOKEN"], os.environ.get("CLASSY_KURA_CA_FILE", "")
-    )
+    c = KuraClient(os.environ["CLASSY_KURA_URL"], os.environ["CLASSY_KURA_TOKEN"], _ca_pem())
     yield c
     c.close()
 

@@ -84,44 +84,42 @@ Ollama tourne **hors Docker** : Docker Desktop pour Mac n'a pas accès au GPU (M
 
 ## Configuration
 
-Variables d'environnement (stack Docker). **Les secrets ne vont jamais dans Git.**
+**Tout se règle dans Classy › Administration** (D-26). Les réglages sont stockés dans la base (volume
+`/data`) et s'appliquent au run suivant ; la planification et les logs, tout de suite.
 
-| Variable | Défaut | Rôle |
-|---|---|---|
-| `CLASSY_KURA_URL` | — | URL MCP de Kura, ex. `https://kura.example.test/mcp` |
-| `CLASSY_KURA_TOKEN` | — | jeton Kura de Classy (**secret**) |
-| `CLASSY_KURA_CA_FILE` | — | PEM de la CA privée qui signe le certificat de Kura |
-| `CLASSY_OLLAMA_URL` | `http://host.docker.internal:11434` | Ollama sur l'hôte |
-| `CLASSY_MODEL` | `qwen3.5:4b` | modèle Ollama |
-| `CLASSY_PASSES` | `3` | passages par note (vote) |
-| `CLASSY_TEMPERATURE` | `0.2` | un peu au-dessus de 0 |
-| `CLASSY_NUM_CTX` | `16384` | contexte fixé à chaque appel (4096 trop court pour de vraies notes, mesuré) |
-| `CLASSY_SHUFFLE_CATEGORIES` | `false` | mélanger l'ordre des catégories à chaque passage (désactive le cache de préfixe) |
-| `CLASSY_KEEP_ALIVE` | `10m` | durée de maintien du modèle après un appel |
-| `CLASSY_THRESHOLD` | `0.66` | seuil de confiance (2 passages sur 3) |
-| `CLASSY_FALLBACK_CATEGORY` | la plus sensible | catégorie de repli |
-| `CLASSY_CRON` | `0 3 * * *` | planification, dans le fuseau `TZ` |
-| `TZ` | `Europe/Paris` | fuseau horaire |
-| `CLASSY_TELEGRAM_BOT_TOKEN` / `CLASSY_TELEGRAM_CHAT_ID` | — | alertes Telegram (**secret**) ; vide = alertes dans les logs |
-| `CLASSY_PUBLIC_URL` | — | lien vers Classy dans les alertes |
-| `CLASSY_GELF_HOST` / `CLASSY_GELF_PORT` | — / `12201` | Graylog (GELF UDP) ; vide = stdout seulement |
+| Groupe | Réglages |
+|---|---|
+| Kura | URL MCP, jeton de Classy (**secret** : jamais réaffiché), CA privée (PEM collé) |
+| Ollama | URL (`http://host.docker.internal:11434` par défaut), modèle (liste des modèles installés), passages (3), température (0.2), `num_ctx` (16 384), `keep_alive` (10m), délai par appel, mélange des catégories |
+| Classement | seuil de confiance (0.66 = 2 passages sur 3), catégorie de repli (la plus sensible par défaut) |
+| Planification | cron (`0 3 * * *`), fuseau horaire (`Europe/Paris`) |
+| Alertes | Telegram : jeton du bot (**secret**) et chat id, bouton « Send a test alert » ; URL publique de Classy |
+| Logs | Graylog (GELF UDP, hôte et port), niveau |
+
+Chaque run garde les réglages qui l'ont produit (modèle, passages…), visibles dans *Runs*.
+Tant que Kura n'est pas réglé, aucun run ne part et l'interface ouvre Administration.
+
+Seules variables d'environnement, lues au démarrage : `CLASSY_DATA_DIR` (`/data`), `CLASSY_HOST`,
+`CLASSY_PORT` (`8080`), `CLASSY_SECURE_COOKIES` (`true`, `false` seulement pour `make dev`). Leurs valeurs par défaut conviennent au conteneur.
 
 ## Déployer
 
 - **Image** : `morphe777/classy:<version>` (Docker Hub, arm64).
-- **Stack** : exemple dans `install/docker-compose.yml`, variables dans `install/stack.env.example`.
+- **Stack** : exemple dans `install/docker-compose.yml`, variables dans `install/stack.env.example`
+  (`CLASSY_BIND_IP`, `CLASSY_CONFIG_DIR`).
 
-1. Dossier de config sur le Docker host (`CLASSY_CONFIG_DIR`) : y mettre `ca.pem`, la CA privée qui signe
-   le certificat de Kura.
-2. Créer la stack dans Docker (dépôt « stacks ») avec les variables.
-3. **Mot de passe de l'interface** : Docker › *Containers › classy › Console*, puis
-   `classy set-password`.
+1. Créer la stack dans Docker (dépôt « stacks ») avec ces deux variables.
+2. **Mot de passe, au premier lancement** (D-27) : Docker › *Containers › classy › Logs*, copier le
+   code de la ligne `first launch` (`setup_code`), ouvrir Classy, saisir le code et le mot de passe.
+   Le code ne sert qu'une fois ; il change à chaque redémarrage tant qu'aucun mot de passe n'existe.
+3. **Administration** : URL et jeton de Kura, CA privée, puis vérifier « reachable » pour Kura et Ollama.
 4. **the reverse proxy** : proxy host vers `CLASSY_BIND_IP:4580`, en HTTPS. Le cookie de session
    exige HTTPS.
 
 **Commandes utiles dans le conteneur** :
 - `classy run` : un run tout de suite, au premier plan.
 - `classy run --all` : reclasser tout.
+- `classy set-password` : remplacer un mot de passe oublié.
 
 ## Outil d'évaluation
 
@@ -155,8 +153,8 @@ Kura. Il lit chaque note une fois, ce qui compte dans le quota du jeton.
 uv sync
 make check        # ruff + mypy + tests (faux Kura, faux LLM, horloge fixe)
 make e2e          # parcours de revue dans Chromium (Playwright)
-make dev          # serveur local sur le port 4580, avec .env (voir .env.example)
-set -a; . ./.env; set +a; uv run pytest -m "kura_live or ollama_live"   # vrais Kura et Ollama, en lecture
+make dev          # serveur local sur le port 4580, réglages dans ./data/dev (Administration)
+set -a; . ./.env; set +a; uv run pytest -m "kura_live or ollama_live"   # vrais Kura et Ollama, en lecture (.env.example)
 ```
 
 Licence MIT.

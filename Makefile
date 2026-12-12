@@ -23,10 +23,10 @@ fmt:
 	$(UV) run ruff format src tests
 	$(UV) run ruff check --fix src tests
 
-# Dev server on port 4580 (D-17), data in ./data/dev, env from .env
+# Dev server on port 4580 (D-17), data and settings in ./data/dev (D-26)
 dev:
-	set -a; . ./.env; set +a; CLASSY_DATA_DIR=./data/dev CLASSY_PORT=4580 CLASSY_HOST=127.0.0.1 \
-	CLASSY_SECURE_COOKIES=false $(UV) run classy serve
+	CLASSY_DATA_DIR=./data/dev CLASSY_PORT=4580 CLASSY_HOST=127.0.0.1 CLASSY_SECURE_COOKIES=false \
+	$(UV) run classy serve
 
 image:
 	docker build -f install/Dockerfile -t classy:dev .

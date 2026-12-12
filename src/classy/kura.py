@@ -64,14 +64,14 @@ class KuraClient:
         self,
         url: str,
         token: str,
-        ca_file: str = "",
+        ca_pem: str = "",
         timeout: float = 30.0,
         transport: httpx.BaseTransport | None = None,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         if not url or not token:
-            raise ValueError("CLASSY_KURA_URL and CLASSY_KURA_TOKEN are required")
-        verify: ssl.SSLContext | bool = ssl.create_default_context(cafile=ca_file) if ca_file else True
+            raise ValueError("Kura URL and token are required (Administration)")
+        verify: ssl.SSLContext | bool = ssl.create_default_context(cadata=ca_pem) if ca_pem else True
         self._http = httpx.Client(
             timeout=timeout,
             verify=verify,
@@ -99,7 +99,7 @@ class KuraClient:
         if resp.status_code == 429:
             raise KuraError("rate_limited", "HTTP 429", _float(resp.headers.get("Retry-After")))
         if resp.status_code in (401, 403):
-            raise KuraError("unauthorized", f"HTTP {resp.status_code}: check CLASSY_KURA_TOKEN")
+            raise KuraError("unauthorized", f"HTTP {resp.status_code}: check the Kura token (Administration)")
         resp.raise_for_status()
         msg = _parse_body(resp)
         if "error" in msg:

@@ -7,96 +7,91 @@ import getpass
 import logging
 import sys
 from dataclasses import dataclass
-from datetime import datetime
-from zoneinfo import ZoneInfo
+from typing import Any
 
 from classy import __version__, config, logs
-from classy.alerts import AlertPort, NullAlerter, TelegramAlerter
+from classy.alerts import NullAlerter
 from classy.classifier import Classifier
-from classy.config import Settings
+from classy.config import Boot, Settings, SettingsStore
 from classy.db import Database
-from classy.kura import KuraClient
-from classy.llm import OllamaClient
-from classy.runner import RunBusy, Runner
+from classy.runner import NotConfigured, RunBusy, Runner
 from classy.scheduler import Scheduler
+from classy.services import Services
 
 log = logging.getLogger("classy")
 
 
 @dataclass
 class App:
-    settings: Settings
+    boot: Boot
     db: Database
-    kura: KuraClient
-    ollama: OllamaClient
+    store: SettingsStore
+    services: Services
     runner: Runner
     scheduler: Scheduler
 
 
-def build(settings: Settings) -> App:
-    zone = ZoneInfo(settings.tz)
-    db = Database(settings.db_path)
-    kura = KuraClient(settings.kura_url, settings.kura_token, settings.kura_ca_file)
-    ollama = OllamaClient(
-        settings.ollama_url,
-        settings.model,
-        settings.temperature,
-        settings.num_ctx,
-        settings.keep_alive,
-        settings.llm_timeout_s,
-    )
-    alerts: AlertPort = (
-        TelegramAlerter(settings.telegram_bot_token, settings.telegram_chat_id)
-        if settings.telegram_bot_token
-        else NullAlerter()
-    )
+class _Unset:
+    """Placeholder until the first run applies the settings (Runner.configure)."""
+
+    def __getattr__(self, name: str) -> object:
+        raise NotConfigured
+
+
+def build(boot: Boot) -> App:
+    db = Database(boot.db_path)
+    store = SettingsStore(db)
+    services = Services(store)
+    s = store.get()
+    unset: Any = _Unset()
     runner = Runner(
         db,
-        kura,
-        Classifier(ollama, settings.model, settings.passes, settings.num_ctx, shuffle=settings.shuffle_categories),
-        alerts,
-        settings.threshold,
-        settings.fallback_category,
-        lambda: datetime.now(zone),
-        settings.public_url,
+        unset,
+        Classifier(unset, s.model, s.passes, s.num_ctx),
+        NullAlerter(),
+        s.threshold,
+        s.fallback_category,
+        services.now,
+        s.public_url,
+        configure=services.run_config,
     )
-    scheduler = Scheduler(runner, db, settings.cron, settings.tz)
-    return App(settings, db, kura, ollama, runner, scheduler)
+    scheduler = Scheduler(runner, db, s.cron, s.tz, ready=lambda: store.get().configured)
+    return App(boot, db, store, services, runner, scheduler)
 
 
-def cmd_serve(settings: Settings) -> int:
+def cmd_serve(app: App) -> int:
     import uvicorn
 
     from classy.web.app import Status, create_app
 
-    app = build(settings)
-    n = app.db.interrupt_running(datetime.now(ZoneInfo(settings.tz)).isoformat(timespec="seconds"))
+    n = app.db.interrupt_running(app.services.now().isoformat(timespec="seconds"))
     if n:
         log.warning("runs interrupted by a stop", extra={"status": "interrupted"})
 
-    def kura_version() -> str | None:
-        try:
-            return app.kura.initialize()
-        except Exception:
-            return None
+    def saved(s: Settings) -> None:
+        """Administration saved: logs and schedule now, the rest at the next run (D-26)."""
+        logs.setup(s.log_level, s.gelf_host, s.gelf_port)
+        app.scheduler.reschedule(s.cron, s.tz)
 
     status = Status(
-        kura_version=kura_version,
-        ollama_version=app.ollama.version,
+        kura_version=app.services.kura_version,
+        ollama_version=app.services.ollama_version,
         next_run=lambda: app.scheduler.next_run().strftime("%Y-%m-%d %H:%M %Z"),
+        ollama_models=app.services.ollama_models,
+        send_test_alert=lambda: app.services.alerts().send(f"Classy {__version__}: test alert."),
     )
-    web = create_app(settings, app.db, app.runner, status)
+    web = create_app(app.boot, app.db, app.runner, status, app.store, saved)
     app.scheduler.start()
     log.info("classy started")
-    uvicorn.run(web, host=settings.host, port=settings.port, log_config=None, access_log=False, proxy_headers=False)
+    uvicorn.run(web, host=app.boot.host, port=app.boot.port, log_config=None, access_log=False, proxy_headers=False)
     app.scheduler.stop()
     return 0
 
 
-def cmd_set_password(settings: Settings) -> int:
+def cmd_set_password(db: Database) -> int:
+    """Resets a forgotten password (the first one is set on the setup page, D-27)."""
     from classy.web import auth
 
-    db = Database(settings.db_path)
     pw = getpass.getpass("New password (12 characters or more): ")
     if pw != getpass.getpass("Again: "):
         print("Passwords differ.", file=sys.stderr)
@@ -110,12 +105,14 @@ def cmd_set_password(settings: Settings) -> int:
     return 0
 
 
-def cmd_run(settings: Settings, reclassify_all: bool) -> int:
-    app = build(settings)
+def cmd_run(app: App, reclassify_all: bool) -> int:
     try:
         res = app.runner.run("reclassify_all" if reclassify_all else "manual")
     except RunBusy:
         print("A run is already in progress.", file=sys.stderr)
+        return 1
+    except NotConfigured:
+        print("Classy is not configured: set Kura in Administration.", file=sys.stderr)
         return 1
     print(f"run #{res.run_id}: {res.status} {res.stats}" + (f" — {res.error}" if res.error else ""))
     return 0 if res.status == "success" else 1
@@ -126,33 +123,36 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--version", action="version", version=f"classy {__version__}")
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("serve", help="web UI + scheduler")
-    sub.add_parser("set-password", help="set the web UI password")
+    sub.add_parser("set-password", help="reset the web UI password")
     p_run = sub.add_parser("run", help="one run now, in the foreground")
     p_run.add_argument("--all", action="store_true", help="reclassify all notes")
     p_eval = sub.add_parser("eval", help="evaluate models against a reference file")
     p_eval.add_argument("--ref", required=True, help="CSV file: path,expected_category")
     p_eval.add_argument("--models", required=True, help="comma-separated Ollama models")
-    p_eval.add_argument("--passes", type=int, default=None, help="passes per note (default: CLASSY_PASSES)")
+    p_eval.add_argument("--passes", type=int, default=None, help="passes per note (default: Administration)")
     p_eval.add_argument("--json", dest="json_out", default="", help="also write the results as JSON here")
     args = parser.parse_args(argv)
 
     try:
-        settings = config.load()
+        boot = config.boot()
     except config.ConfigError as e:
         print(f"Configuration error: {e}", file=sys.stderr)
         return 2
-    logs.setup(settings.log_level, settings.gelf_host, settings.gelf_port)
+    logs.setup()
+    app = build(boot)
+    s = app.store.get()
+    logs.setup(s.log_level, s.gelf_host, s.gelf_port)
 
     if args.cmd == "serve":
-        return cmd_serve(settings)
+        return cmd_serve(app)
     if args.cmd == "set-password":
-        return cmd_set_password(settings)
+        return cmd_set_password(app.db)
     if args.cmd == "run":
-        return cmd_run(settings, args.all)
+        return cmd_run(app, args.all)
     if args.cmd == "eval":
         from classy.evaluate import cmd_eval
 
-        return cmd_eval(settings, args.ref, args.models.split(","), args.passes, args.json_out)
+        return cmd_eval(s, args.ref, args.models.split(","), args.passes, args.json_out)
     return 2
 
 

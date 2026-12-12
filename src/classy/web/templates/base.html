@@ -23,6 +23,9 @@
     {% endif %}
   </header>
   <main>
+    {% if csrf and not configured and active != 'admin' %}
+    <p class="banner info">Classy is not configured yet: set Kura in <a href="/admin">Administration</a>.</p>
+    {% endif %}
     {% if busy %}
     <p class="banner info">Run #{{ current_run }} in progress: {{ progress.get('done', 0) }} / {{ progress.get('to_classify', '…') }} notes. Reload to update.</p>
     {% endif %}

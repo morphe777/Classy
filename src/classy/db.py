@@ -41,7 +41,8 @@ CREATE TABLE IF NOT EXISTS runs (
     ended_at TEXT,
     status TEXT NOT NULL,        -- running, success, incomplete, failed, interrupted
     stats TEXT NOT NULL DEFAULT '{}',
-    error TEXT
+    error TEXT,
+    config TEXT NOT NULL DEFAULT '{}'  -- D-26: settings the run used (model, passes…), no secret
 );
 CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
@@ -83,6 +84,7 @@ class RunRow:
     status: str
     stats: dict[str, Any]
     error: str | None
+    config: dict[str, Any]
 
 
 class Database:
@@ -98,6 +100,9 @@ class Database:
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.execute("PRAGMA foreign_keys=ON")
             self._conn.executescript(SCHEMA)
+            cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(runs)")}
+            if "config" not in cols:  # base created by 0.1.0
+                self._conn.execute("ALTER TABLE runs ADD COLUMN config TEXT NOT NULL DEFAULT '{}'")
 
     def close(self) -> None:
         with self._lock:
@@ -207,12 +212,15 @@ class Database:
         }
 
     # -- runs -------------------------------------------------------------------------------
-    def start_run(self, kind: str, started_at: str) -> int:
+    def start_run(self, kind: str, started_at: str, config: dict[str, Any] | None = None) -> int:
         """Atomic: refused (RunningError) if a run is already 'running', even from another process."""
         with self.tx() as c:
             if c.execute("SELECT 1 FROM runs WHERE status = 'running' LIMIT 1").fetchone():
                 raise RunningError
-            cur = c.execute("INSERT INTO runs(kind, started_at, status) VALUES (?, ?, 'running')", (kind, started_at))
+            cur = c.execute(
+                "INSERT INTO runs(kind, started_at, status, config) VALUES (?, ?, 'running', ?)",
+                (kind, started_at, json.dumps(config or {}, sort_keys=True)),
+            )
             return int(cur.lastrowid or 0)
 
     def end_run(self, run_id: int, ended_at: str, status: str, stats: dict[str, Any], error: str | None) -> None:
@@ -275,4 +283,5 @@ def _run(r: sqlite3.Row) -> RunRow:
         status=r["status"],
         stats=json.loads(r["stats"] or "{}"),
         error=r["error"],
+        config=json.loads(r["config"] or "{}"),
     )

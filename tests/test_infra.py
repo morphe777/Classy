@@ -11,7 +11,7 @@ import pytest
 
 from classy import config
 from classy.alerts import TelegramAlerter, run_summary_message
-from classy.db import NoteRow
+from classy.db import Database, NoteRow
 from classy.kura import KuraClient, KuraError
 from classy.llm import LlmError, LlmUnavailable, OllamaClient, answer_schema, parse_answer, system_prompt, user_message
 from classy.logs import GelfUdpHandler, JsonFormatter
@@ -217,28 +217,76 @@ def test_ollama_cached_tokens_read_from_documented_field():
     assert c.chat("s", "u", {}, 1)[1].cached_tokens == 850
 
 
-# -- config --------------------------------------------------------------------------------
-def test_config_reads_env_and_validates():
-    s = config.load(
-        {"CLASSY_PASSES": "5", "CLASSY_THRESHOLD": "0.8", "TZ": "Europe/Paris", "CLASSY_SECURE_COOKIES": "false"}
-    )
-    assert (s.passes, s.threshold, s.tz, s.secure_cookies) == (5, 0.8, "Europe/Paris", False)
-    assert (s.num_ctx, s.shuffle_categories) == (16384, False)  # defaults (D-24)
+# -- config (D-26) --------------------------------------------------------------------------
+def test_d26_boot_reads_only_the_container_values():
+    b = config.boot({"CLASSY_DATA_DIR": "/x", "CLASSY_PORT": "4580", "CLASSY_SECURE_COOKIES": "false",
+                     "CLASSY_MODEL": "ignored"})  # fmt: skip
+    assert (b.data_dir, b.port, b.secure_cookies, str(b.db_path)) == ("/x", 4580, False, "/x/classy.db")
+    with pytest.raises(config.ConfigError):
+        config.boot({"CLASSY_PORT": "x"})
+
+
+def test_d26_every_setting_is_in_the_form():
+    from dataclasses import fields
+
+    assert [f.name for f in config.FIELDS] == [f.name for f in fields(config.Settings)]
+    assert {f.group for f in config.FIELDS} == set(config.GROUPS)
+
+
+def _form(**over):
+    base = {f.name: str(getattr(config.Settings(), f.name)) for f in config.FIELDS if f.kind != "bool"}
+    return {**base, **over}
+
+
+def test_d26_form_parses_and_validates():
+    s = config.parse_form(_form(passes="5", threshold="0,8", shuffle_categories="on", tz="UTC"), config.Settings())
+    assert (s.passes, s.threshold, s.shuffle_categories, s.tz) == (5, 0.8, True, "UTC")
+    assert (s.num_ctx, s.model) == (16384, "qwen3.5:4b")  # defaults (D-24)
     for bad in (
-        {"CLASSY_PASSES": "0"},
-        {"CLASSY_PASSES": "x"},
-        {"CLASSY_TELEGRAM_BOT_TOKEN": "t"},
-        {"CLASSY_NUM_CTX": "100"},
+        {"passes": "0"},
+        {"passes": "x"},
+        {"telegram_bot_token": "t"},  # without chat id
+        {"num_ctx": "100"},
+        {"cron": "every day"},
+        {"tz": "Mars/Olympus"},
+        {"kura_url": "kura.example.test/mcp"},
+        {"kura_ca_pem": "not a certificate"},
+        {"log_level": "LOUD"},
     ):
         with pytest.raises(config.ConfigError):
-            config.load(bad)
+            config.parse_form(_form(**bad), config.Settings())
+
+
+def test_d26_ca_pem_accepted_and_used_by_the_kura_client():
+    import certifi
+
+    bundle = open(certifi.where(), encoding="ascii").read()
+    start = bundle.index("-----BEGIN CERTIFICATE-----")
+    pem = bundle[start : bundle.index("-----END CERTIFICATE-----", start)] + "-----END CERTIFICATE-----"
+    s = config.parse_form(_form(kura_ca_pem=pem.replace("\n", "\r\n")), config.Settings())
+    assert s.kura_ca_pem.startswith("-----BEGIN CERTIFICATE-----") and "\r" not in s.kura_ca_pem
+    KuraClient("https://k/mcp", "t", s.kura_ca_pem).close()
+
+
+def test_d26_secret_left_empty_is_kept_and_can_be_removed():
+    cur = config.Settings(kura_url="https://k/mcp", kura_token="kura_secret")
+    assert config.parse_form(_form(kura_url="https://k/mcp", kura_token=""), cur).kura_token == "kura_secret"
+    assert config.parse_form(_form(kura_token="new"), cur).kura_token == "new"
+    assert config.parse_form(_form(clear_kura_token="on"), cur).kura_token == ""
+
+
+def test_d26_store_round_trip_and_changed_names():
+    store = config.SettingsStore(Database(":memory:"))
+    assert store.get() == config.Settings() and not store.get().configured
+    changed = store.save(config.Settings(kura_url="https://k/mcp", kura_token="t", model="qwen3.5:9b"))
+    assert changed == ["kura_url", "kura_token", "model"]
+    assert store.get().model == "qwen3.5:9b" and store.get().configured
 
 
 def test_config_repr_hides_secrets():
-    s = config.load(
-        {"CLASSY_KURA_TOKEN": "kura_secret", "CLASSY_TELEGRAM_BOT_TOKEN": "t", "CLASSY_TELEGRAM_CHAT_ID": "1"}
-    )
-    assert "kura_secret" not in repr(s)
+    s = config.Settings(kura_token="kura_secret", telegram_bot_token="bot_secret", telegram_chat_id="1")
+    assert "kura_secret" not in repr(s) and "bot_secret" not in repr(s)
+    assert "kura_secret" not in str(s.run_snapshot())
 
 
 # -- logs: never note content ----------------------------------------------------------------
@@ -312,3 +360,35 @@ def test_kura_index_null_hash_becomes_empty_not_the_string_none():
     }
     c, _ = kura_with(lambda b: httpx.Response(200, json={"jsonrpc": "2.0", "id": b["id"], "result": rpc_result(page)}))
     assert c.list_index()[0].hash == ""
+
+
+def test_d26_cli_build_wires_settings_from_the_base(tmp_path):
+    from classy import cli
+    from classy.runner import NotConfigured
+
+    app = cli.build(config.Boot(data_dir=str(tmp_path)))
+    assert not app.scheduler.ready()
+    with pytest.raises(NotConfigured):
+        app.runner.run("manual")
+    app.store.save(config.Settings(kura_url="https://kura.test/mcp", kura_token="t", model="qwen3.5:9b"))
+    cfg = app.services.run_config()
+    assert app.scheduler.ready() and cfg.classifier.model == "qwen3.5:9b" and cfg.snapshot["model"] == "qwen3.5:9b"
+    assert app.services.run_config().kura is cfg.kura  # kept while its settings do not change
+
+
+def test_d26_base_of_0_1_0_gets_the_runs_config_column(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "old.db"
+    c = sqlite3.connect(path)
+    c.execute(
+        "CREATE TABLE runs (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, started_at TEXT NOT NULL,"
+        " ended_at TEXT, status TEXT NOT NULL, stats TEXT NOT NULL DEFAULT '{}', error TEXT)"
+    )
+    c.execute("INSERT INTO runs(kind, started_at, status) VALUES ('manual', '2026-12-05T03:00:00', 'success')")
+    c.commit()
+    c.close()
+    db = Database(path)
+    assert db.runs()[0].config == {}
+    db.start_run("manual", "2026-12-12T03:00:00", {"model": "m"})
+    assert db.runs()[0].config == {"model": "m"}

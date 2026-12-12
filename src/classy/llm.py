@@ -180,3 +180,13 @@ class OllamaClient:
             return str(v) if v else None
         except (httpx.HTTPError, ValueError):
             return None
+
+    def models(self) -> list[str]:
+        """GET /api/tags (https://docs.ollama.com/api/tags): installed models, for the Administration
+        form. Empty when Ollama is unreachable."""
+        try:
+            resp = self._http.get("/api/tags", timeout=5.0)
+            items = resp.json().get("models", []) if resp.status_code == 200 else []
+            return sorted(str(m["name"]) for m in items if isinstance(m, dict) and m.get("name"))
+        except (httpx.HTTPError, ValueError):
+            return []
