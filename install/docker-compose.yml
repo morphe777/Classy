@@ -19,10 +19,7 @@ services:
       - "host.docker.internal:host-gateway"
     volumes:
       - classy-data:/data
-      - type: bind
-        source: ${CLASSY_CONFIG_DIR}   # holds ca.pem (private CA of the Kura certificate), read only
-        target: /config
-        read_only: true
+      - ${CLASSY_CONFIG_DIR}:/config:ro   # holds ca.pem (private CA of the Kura certificate)
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
