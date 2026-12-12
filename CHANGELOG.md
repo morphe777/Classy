@@ -8,6 +8,7 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [Sem
 ### Changed
 - Tous les réglages se font dans Administration (Kura, Ollama, modèle, classement, planification, alertes, logs), stockés en base, pris au run suivant (D-26). La stack ne garde que l'IP publiée et le dossier de la console.
 - CA privée de Kura : PEM collé dans Administration au lieu d'un fichier.
+- Composes en `morphe777/classy:latest` (règle de livraison) ; une version précise sert à revenir en arrière.
 - Premier mot de passe sur une page de premier lancement, protégée par un code à usage unique écrit dans les logs du conteneur (D-27).
 
 ### Added

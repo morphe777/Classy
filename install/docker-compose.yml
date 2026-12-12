@@ -1,13 +1,13 @@
 # Classy — example stack for Docker (copy into the "stacks" repository and adapt).
-# Image arm64 (Docker host) on Docker Hub. FIXED version, never "latest":
-# update = change the version here; roll back = put the previous one back.
+# Image arm64 (Docker host) on Docker Hub, "latest": update = pull and redeploy the stack;
+# roll back = put a version tag here (e.g. morphe777/classy:0.1.0).
 #
 # Stack variables (Docker › Environment variables): CLASSY_BIND_IP, CLASSY_CONFIG_DIR (stack.env.example).
 # Every setting (Kura, Ollama, model, schedule, alerts…) is set in Classy › Administration (D-26).
 name: classy
 services:
   classy:
-    image: morphe777/classy:0.2.0
+    image: morphe777/classy:latest
     platform: linux/arm64
     container_name: classy
     restart: unless-stopped

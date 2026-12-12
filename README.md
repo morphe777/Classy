@@ -104,7 +104,7 @@ Seules variables d'environnement, lues au démarrage : `CLASSY_DATA_DIR` (`/data
 
 ## Déployer
 
-- **Image** : `morphe777/classy:<version>` (Docker Hub, arm64).
+- **Image** : `morphe777/classy:latest` (Docker Hub, arm64), aussi taguée par version pour revenir en arrière.
 - **Stack** : exemple dans `install/docker-compose.yml`, variables dans `install/stack.env.example`
   (`CLASSY_BIND_IP`, `CLASSY_CONFIG_DIR`).
 
