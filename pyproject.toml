@@ -29,6 +29,9 @@ path = "src/classy/__init__.py"
 [tool.hatch.build.targets.wheel]
 packages = ["src/classy"]
 
+[tool.hatch.build.targets.wheel.force-include]
+"images" = "classy/web/images"
+
 [tool.ruff]
 line-length = 120
 target-version = "py312"

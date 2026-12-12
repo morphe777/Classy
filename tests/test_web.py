@@ -286,8 +286,8 @@ def test_logout(env):
 def test_icons_are_served_without_login(env):
     client, *_ = env
     page = client.get("/login").text
-    for path, kind in (("/static/favicon.ico", "image/"), ("/static/icon.svg", "image/svg"),
-                       ("/static/apple-touch-icon.png", "image/png")):  # fmt: skip
+    for path, kind in (("/images/favicon.ico", "image/"), ("/images/icon.svg", "image/svg"),
+                       ("/images/apple-touch-icon.png", "image/png")):  # fmt: skip
         assert f'href="{path}"' in page or f'src="{path}"' in page
         r = client.get(path)
         assert r.status_code == 200 and r.headers["content-type"].startswith(kind), path

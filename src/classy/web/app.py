@@ -32,6 +32,8 @@ from classy.web import auth
 log = logging.getLogger("classy.web")
 
 HERE = Path(__file__).parent
+# Icons: images/ at the repository root (dev), copied into the package when the wheel is built.
+IMAGES = next(p for p in (HERE / "images", HERE.parents[2] / "images") if p.is_dir())
 MOTIVE_TEXT = {
     "low_confidence": "Low confidence",
     "less_sensitive": "Proposal less sensitive than current",
@@ -91,11 +93,12 @@ def create_app(
     templates = Jinja2Templates(directory=str(HERE / "templates"))
     templates.env.globals.update(version=__version__, motive_text=MOTIVE_TEXT)
     app.mount("/static", StaticFiles(directory=str(HERE / "static")), name="static")
+    app.mount("/images", StaticFiles(directory=str(IMAGES)), name="images")
 
     @app.middleware("http")
     async def guard(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
         key = (request.method, request.url.path)
-        if not request.url.path.startswith("/static/") and key not in PUBLIC:
+        if not request.url.path.startswith(("/static/", "/images/")) and key not in PUBLIC:
             if not request.session.get("user"):
                 if request.method == "GET":
                     return RedirectResponse("/login", status_code=303)
