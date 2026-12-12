@@ -11,7 +11,11 @@
   --accent: light-dark(#2952cc, #7c9cff);       /* the icon's blue; lighter on dark for contrast */
   --accent-soft: light-dark(#e3e9fa, #26315a);
   --on-accent: light-dark(#ffffff, #0f1630);
-  --brand: #2952cc;                             /* top bar: the same blue in both themes */
+  --bar: light-dark(#e9eefb, #1a2033);         /* top bar: a light tint of the blue */
+  --bar-line: light-dark(#cdd7f2, #2c3653);
+  --bar-hover: light-dark(#dbe3f8, #252e48);
+  --line-strong: light-dark(#8d93a3, #6f7586);
+  --content-max: 1300px;
   --ok: light-dark(#1f7a3d, #5fcf86);
   --warn: light-dark(#8a5a00, #e0b050);
   --bad: light-dark(#b3261e, #ff8a80);
@@ -23,25 +27,24 @@
 body { margin: 0; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
 a { color: var(--accent); }
 
-/* -- top bar (U2): icon left, menu centre, theme and log out right ------------------------ */
-header.top { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 24px; padding: 0 24px; height: 56px; background: var(--brand); color: #fff; }
-.brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 18px; color: #fff; text-decoration: none; justify-self: start; }
-.brand img { border-radius: 6px; box-shadow: 0 0 0 1px rgb(255 255 255 / .35); }
-header.top nav { display: flex; gap: 8px; justify-self: center; }
-header.top nav a { color: rgb(255 255 255 / .8); text-decoration: none; padding: 8px 12px; border-radius: 8px; white-space: nowrap; }
-header.top nav a:hover { color: #fff; background: rgb(255 255 255 / .12); }
-header.top nav a[aria-current="page"] { color: #fff; background: rgb(255 255 255 / .2); font-weight: 600; }
-header.top .badge { background: rgb(255 255 255 / .25); color: #fff; }
+/* -- top bar (U2), Kura's model: brand left, menu aligned on the edge of the boxes, actions right.
+   A light blue tint, not the icon's blue: the icon stays visible on it. ------------------ */
+header.top { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, calc(var(--content-max) - 48px)) minmax(max-content, 1fr);
+  column-gap: 24px; align-items: center; min-height: 56px; padding: 0 24px; background: var(--bar); border-bottom: 1px solid var(--bar-line); }
+.brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; font-size: 18px; color: var(--text); text-decoration: none; justify-self: start; }
+header.top nav { display: flex; flex-wrap: wrap; gap: 2px; }
+header.top nav a { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border-radius: 8px; color: var(--muted);
+  font-weight: 500; font-size: 15px; text-decoration: none; white-space: nowrap; }
+header.top nav a:hover { color: var(--text); background: var(--bar-hover); }
+header.top nav a[aria-current="page"] { color: var(--accent); background: var(--panel); font-weight: 600; box-shadow: inset 0 0 0 1px var(--bar-line); }
 .top-actions { display: flex; align-items: center; gap: 16px; justify-self: end; }
 .top-actions form { margin: 0; }
-.theme-toggle { width: 40px; height: 40px; padding: 0; border-radius: 50%; font-size: 18px; line-height: 1; background: transparent; border: 1px solid rgb(255 255 255 / .45); color: #fff; }
-.theme-toggle:hover { background: rgb(255 255 255 / .12); }
-header.top button.link { color: rgb(255 255 255 / .85); }
-header.top button.link:hover { color: #fff; }
-header.top :focus-visible { outline-color: #fff; }
+.theme-toggle { width: 36px; height: 36px; padding: 0; border-radius: 50%; font-size: 16px; line-height: 1; background: transparent; border: 1px solid var(--line-strong); color: var(--text); }
+.theme-toggle:hover { background: var(--bar-hover); }
+header.top button.link:hover { color: var(--text); }
 
-main { padding: 24px; max-width: 1440px; }
-footer { padding: 16px 24px; color: var(--muted); font-size: 14px; }
+main { padding: 24px; max-width: var(--content-max); margin: 0 auto; }
+footer { text-align: center; padding: 24px; color: var(--muted); font-size: 13px; }
 h1 { font-size: 24px; margin: 0 0 16px; }
 h2 { font-size: 18px; margin: 32px 0 8px; }
 .hint { color: var(--muted); margin: 0 0 16px; font-size: 14px; }
@@ -146,10 +149,11 @@ table.bars td.bar svg { display: block; width: 100%; height: 16px; }
 table.bars rect { fill: var(--accent); }
 table.bars tr:hover rect { fill: light-dark(#1d3d9e, #a9bdff); }
 
-@media (max-width: 900px) {
-  header.top { grid-template-columns: 1fr auto; height: auto; padding: 8px 16px; gap: 8px; }
-  header.top nav { grid-column: 1 / -1; grid-row: 2; justify-self: stretch; flex-wrap: wrap; gap: 4px; }
-  header.top nav a { padding: 8px; }
+@media (max-width: 1000px) {
+  header.top { display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 8px 16px; }
+  header.top nav { order: 3; flex-basis: 100%; flex-wrap: nowrap; overflow-x: auto; gap: 0; }
+  header.top nav a { padding: 0 10px; }
+  .top-actions { margin-left: auto; }
 }
 @media (max-width: 720px) {
   td[data-label]::before { content: attr(data-label) ": "; color: var(--muted); font-size: 14px; }

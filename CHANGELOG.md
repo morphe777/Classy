@@ -4,6 +4,11 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [Sem
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-12
+### Changed
+- Barre du haut sur le modèle de Kura : fond clair teinté de bleu (l'icône ressort), menu aligné sur le bord des blocs.
+- Contenu centré, 1 300 px au plus, comme Kura ; pied de page centré.
+
 ## [0.4.0] - 2026-12-12
 ### Added
 - Page d'accueil : tuiles (notes, à revoir, désaccords, erreurs, vitesse, dernier et prochain run), chacune vers sa page ; « Errors » mène à la liste des erreurs de la revue. Graphiques : notes par catégorie, accord des passages, vitesse et volume des derniers runs. Après connexion, Classy ouvre l'accueil.
