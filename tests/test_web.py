@@ -345,17 +345,14 @@ def test_u3_help_escapes_html():
         del h.HELP["__t"]
 
 
-def test_u4_kura_group_folds_once_kura_answers(env, status):
+def test_u4_kura_settings_fold_once_kura_answers(env, status):
     client, *_ = env
     login(client)
-    assert (
-        '<details class="group" >\n    <summary>\n      <span class="legend">Kura</span>' in client.get("/admin").text
-    )
+    assert '<details class="fold" ><summary>Kura settings</summary>' in client.get("/admin").text
     status.kura_check = lambda: (None, "timeout")
-    assert (
-        '<details class="group" open>\n    <summary>\n      <span class="legend">Kura</span>'
-        in client.get("/admin").text
-    )
+    page = client.get("/admin").text
+    assert '<details class="fold" open><summary>Kura settings (to fix)</summary>' in page
+    assert '<p class="cause">timeout</p>' in page
 
 
 def test_u5_no_model_list_when_ollama_is_silent(env, status):

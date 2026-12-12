@@ -25,8 +25,8 @@ def test_h1_h3_home_figures():
     assert tiles["Notes"].value == "3" and tiles["To review"].value == "1" and tiles["To review"].tone == "warn"
     assert tiles["Errors"].href == "/review#errors" and tiles["Errors"].tone == ""
     assert tiles["Last run"].value == "success" and (tiles["Next run"].value, tiles["Next run"].sub) == (
-        "2027-01-01 03:00",
-        "CET",
+        "03:00",
+        "2027-01-01 CET",
     )
     assert [b.label for b in h.categories][0] == "Health · 4"  # most sensitive first
     assert {b.label: b.value for b in h.agreement} == {"All passes agree": 2, "Majority": 0, "No majority": 1}

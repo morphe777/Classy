@@ -107,7 +107,9 @@ def create_app(
 ) -> FastAPI:
     app = FastAPI(title="Classy", docs_url=None, redoc_url=None, openapi_url=None)
     templates = Jinja2Templates(directory=str(HERE / "templates"))
-    templates.env.globals.update(version=__version__, motive_text=MOTIVE_TEXT, help=helptext.render)
+    templates.env.globals.update(
+        version=__version__, motive_text=MOTIVE_TEXT, help=helptext.render, intro=helptext.INTRO.get
+    )
     app.mount("/static", StaticFiles(directory=str(HERE / "static")), name="static")
     app.mount("/images", StaticFiles(directory=str(IMAGES)), name="images")
 

@@ -1,52 +1,49 @@
 {% extends "base.html" %}
-{% from "_macros.html" import actions, confidence %}
+{% from "_macros.html" import actions, confidence, empty %}
 {% set active = 'review' %}
 {% block title %}Review{% endblock %}
 {% block content %}
-<h1>Review queue</h1>
-<p class="hint">Your choice is written to Kura as a human classification: Classy will never change it.</p>
+<div class="page-head"><div><h1>Review queue</h1><p class="meta">Your choice is written to Kura as a human classification: Classy will never change it.</p></div></div>
 {% if not categories %}<p class="banner info">No run yet: categories are known after the first run.</p>{% endif %}
-{% if rows %}
-<table>
-  <thead><tr><th>Note</th><th>Current</th><th>Proposal</th><th class="num">Confidence</th><th>Why</th><th>Actions</th></tr></thead>
-  <tbody>
-  {% for row in rows %}
-    <tr>
-      <td class="path">{{ row.path }}</td>
-      <td data-label="Current">{{ row.kura_category or '—' }}</td>
-      <td data-label="Proposal">{{ row.proposed or '—' }}{% if row.mixed %} <span class="tag warn">split</span>{% endif %}</td>
-      <td data-label="Confidence" class="num">{{ confidence(row) }}</td>
-      <td>
-        {% for m in row.motives %}<span class="tag">{{ motive_text.get(m, m) }}</span> {% endfor %}
-        {% if row.reason %}<div class="reason">{{ row.reason }}</div>{% endif %}
-      </td>
-      <td>{{ actions(row, categories, csrf, '/review') }}</td>
-    </tr>
-  {% endfor %}
-  </tbody>
-</table>
-{% else %}
-<p class="empty">Nothing to review.</p>
-{% endif %}
+<section class="card flush">
+  <div class="card-head"><h2>To review <span class="badge">{{ rows | length }}</span></h2></div>
+  {% if rows %}
+  <div class="scroll"><table class="cards">
+    <thead><tr><th>Note</th><th>Current</th><th>Proposal</th><th class="num">Confidence</th><th>Why</th><th class="num">Actions</th></tr></thead>
+    <tbody>
+    {% for row in rows %}
+      <tr>
+        <td class="path cell-main">{{ row.path }}</td>
+        <td data-label="Current">{{ row.kura_category or '—' }}</td>
+        <td data-label="Proposal">{{ row.proposed or '—' }}{% if row.mixed %} <span class="tag warn">split</span>{% endif %}</td>
+        <td data-label="Confidence" class="num">{{ confidence(row) }}</td>
+        <td><div class="tags">{% for m in row.motives %}<span class="tag">{{ motive_text.get(m, m) }}</span>{% endfor %}</div>
+          {% if row.reason %}<div class="reason">{{ row.reason }}</div>{% endif %}</td>
+        <td class="actions">{{ actions(row, categories, csrf, '/review') }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}{{ empty('Nothing to review', 'Notes Classy is unsure about appear here.') }}{% endif %}
+</section>
 
-<h2 id="errors">Errors <span class="badge">{{ errors | length }}</span></h2>
-<p class="hint">Retried automatically at each run. You can also classify them yourself.</p>
-{% if errors %}
-<table>
-  <thead><tr><th>Note</th><th>Current</th><th>Error</th><th>Since</th><th>Actions</th></tr></thead>
-  <tbody>
-  {% for row in errors %}
-    <tr>
-      <td class="path">{{ row.path }}</td>
-      <td data-label="Current">{{ row.kura_category or '—' }}</td>
-      <td data-label="Error">{{ row.action }}{% for m in row.motives %} <span class="tag">{{ motive_text.get(m, m) }}</span>{% endfor %}</td>
-      <td data-label="Since">{{ row.classified_at[:16] | replace('T', ' ') }}</td>
-      <td>{{ actions(row, categories, csrf, '/review') }}</td>
-    </tr>
-  {% endfor %}
-  </tbody>
-</table>
-{% else %}
-<p class="empty">No error.</p>
-{% endif %}
+<section class="card flush" id="errors">
+  <div class="card-head"><div><h2>Errors <span class="badge">{{ errors | length }}</span></h2><p class="meta">Retried automatically at each run. You can also classify them yourself.</p></div></div>
+  {% if errors %}
+  <div class="scroll"><table class="cards">
+    <thead><tr><th>Note</th><th>Current</th><th>Error</th><th>Since</th><th class="num">Actions</th></tr></thead>
+    <tbody>
+    {% for row in errors %}
+      <tr>
+        <td class="path cell-main">{{ row.path }}</td>
+        <td data-label="Current">{{ row.kura_category or '—' }}</td>
+        <td data-label="Error">{{ row.action }} <div class="tags">{% for m in row.motives %}<span class="tag err">{{ motive_text.get(m, m) }}</span>{% endfor %}</div></td>
+        <td data-label="Since"><time>{{ row.classified_at[:16] | replace('T', ' ') }}</time></td>
+        <td class="actions">{{ actions(row, categories, csrf, '/review') }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}{{ empty('No error', 'Notes Classy could not classify appear here.') }}{% endif %}
+</section>
 {% endblock %}

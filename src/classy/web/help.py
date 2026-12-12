@@ -131,6 +131,15 @@ Empty = logs on the container's output only (Docker › Logs).""",
 - *WARNING*: only what went wrong.""",
 }
 
+INTRO: dict[str, str] = {
+    "Kura": "Where Classy reads the notes and writes their category.",
+    "Ollama": "The local model that classifies, on the Docker host.",
+    "Classification": "When a proposal is written to Kura, and what is written when unsure.",
+    "Schedule": "When runs start on their own.",
+    "Alerts": "One Telegram message per run, only when there is something new.",
+    "Logs": "Events on the container's output, and to Graylog if set.",
+}
+
 _BOLD = re.compile(r"\*\*([^*]+)\*\*")
 _ITALIC = re.compile(r"\*([^*]+)\*")
 

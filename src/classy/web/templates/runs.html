@@ -1,59 +1,69 @@
 {% extends "base.html" %}
+{% from "_macros.html" import empty %}
 {% set active = 'runs' %}
 {% block title %}Runs{% endblock %}
+{% set tone = {'success': 'ok', 'running': 'info', 'incomplete': 'warn', 'interrupted': 'warn'} %}
 {% block content %}
-<h1>Runs</h1>
-<div class="row">
-  <form method="post" action="/runs">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <button type="submit" name="kind" value="manual" {{ 'disabled' if busy }}>Run now</button>
-  </form>
-  <form method="post" action="/runs">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <button type="submit" name="kind" value="reclassify_all" class="secondary" {{ 'disabled' if busy }}>Reclassify all</button>
-  </form>
-  <p class="hint">Next scheduled run: {{ next_run or 'none (no schedule enabled)' }}</p>
+<div class="page-head">
+  <div><h1>Runs</h1><p class="meta">Next scheduled run: {{ next_run or 'none (no schedule enabled)' }}</p></div>
+  <div class="btn-row">
+    <form method="post" action="/runs" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit" name="kind" value="reclassify_all" class="secondary" {{ 'disabled' if busy }}>Reclassify all</button>
+    </form>
+    <form method="post" action="/runs" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit" name="kind" value="manual" {{ 'disabled' if busy }}>Run now</button>
+    </form>
+  </div>
 </div>
 
-<h2>Notes</h2>
-<table class="stats">
-  <thead><tr><th>Status</th><th class="num">Notes</th></tr></thead>
-  <tbody>
-    {% for s in ['ok', 'review', 'disagreement', 'error'] %}<tr><td>{{ s }}</td><td class="num">{{ counts.get(s, 0) }}</td></tr>{% endfor %}
-  </tbody>
-</table>
-<table class="stats">
-  <thead><tr><th>Category in Kura</th><th class="num">Notes</th></tr></thead>
-  <tbody>
-    {% for name, n in categories | dictsort %}<tr><td>{{ name }}</td><td class="num">{{ n }}</td></tr>{% else %}<tr><td colspan="2">—</td></tr>{% endfor %}
-  </tbody>
-</table>
+<section class="grid">
+  <div class="card flush">
+    <div class="card-head"><h2>Notes by status</h2></div>
+    <table>
+      <thead><tr><th>Status</th><th class="num">Notes</th></tr></thead>
+      <tbody>
+        {% for s in ['ok', 'review', 'disagreement', 'error'] %}<tr><td>{{ s }}</td><td class="num">{{ counts.get(s, 0) }}</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="card flush">
+    <div class="card-head"><h2>Notes by category in Kura</h2></div>
+    <table>
+      <thead><tr><th>Category</th><th class="num">Notes</th></tr></thead>
+      <tbody>
+        {% for name, n in categories | dictsort %}<tr><td>{{ name }}</td><td class="num">{{ n }}</td></tr>{% else %}<tr><td class="empty" colspan="2">—</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
 
-<h2>History</h2>
-{% if runs %}
-<table>
-  <thead><tr><th class="num">#</th><th>Kind</th><th>Started</th><th>Status</th><th>Model</th><th class="num">Classified</th><th class="num">Written</th><th class="num">Review</th><th class="num">Errors</th><th class="num">Renamed</th><th class="num">Purged</th><th class="num">Duration</th><th>Error</th></tr></thead>
-  <tbody>
-  {% for r in runs %}
-    <tr>
-      <td class="num">{{ r.id }}</td>
-      <td>{{ r.kind | replace('_', ' ') }}</td>
-      <td>{{ r.started_at[:16] | replace('T', ' ') }}</td>
-      <td><span class="tag {{ 'ok' if r.status == 'success' else ('warn' if r.status in ('running', 'incomplete', 'interrupted') else 'bad') }}">{{ r.status }}</span></td>
-      <td>{{ r.config.get('model', '') }}</td>
-      <td class="num">{{ r.stats.get('done', 0) }} / {{ r.stats.get('to_classify', 0) }}</td>
-      <td class="num">{{ r.stats.get('written', 0) }}</td>
-      <td class="num">{{ r.stats.get('review', 0) + r.stats.get('disagreement', 0) }}</td>
-      <td class="num">{{ r.stats.get('errors', 0) }}</td>
-      <td class="num">{{ r.stats.get('renamed', 0) }}</td>
-      <td class="num">{{ r.stats.get('purged', 0) }}</td>
-      <td class="num">{{ r.stats.get('duration_s', '') }}{% if r.stats.get('duration_s') is not none %} s{% endif %}</td>
-      <td>{{ r.error or '' }}</td>
-    </tr>
-  {% endfor %}
-  </tbody>
-</table>
-{% else %}
-<p class="empty">No run yet.</p>
-{% endif %}
+<section class="card flush">
+  <div class="card-head"><h2>History</h2></div>
+  {% if runs %}
+  <div class="scroll"><table>
+    <thead><tr><th class="num">#</th><th>Kind</th><th>Started</th><th>Status</th><th>Model</th><th class="num">Classified</th><th class="num">Written</th><th class="num">Review</th><th class="num">Errors</th><th class="num opt">Renamed</th><th class="num opt">Purged</th><th class="num">Duration</th><th>Error</th></tr></thead>
+    <tbody>
+    {% for r in runs %}
+      <tr>
+        <td class="num">{{ r.id }}</td>
+        <td class="nowrap">{{ r.kind | replace('_', ' ') }}</td>
+        <td><time>{{ r.started_at[:16] | replace('T', ' ') }}</time></td>
+        <td><span class="tag {{ tone.get(r.status, 'err') }}">{{ r.status }}</span></td>
+        <td class="nowrap">{{ r.config.get('model', '') }}</td>
+        <td class="num">{{ r.stats.get('done', 0) }} / {{ r.stats.get('to_classify', 0) }}</td>
+        <td class="num">{{ r.stats.get('written', 0) }}</td>
+        <td class="num">{{ r.stats.get('review', 0) + r.stats.get('disagreement', 0) }}</td>
+        <td class="num">{{ r.stats.get('errors', 0) }}</td>
+        <td class="num opt">{{ r.stats.get('renamed', 0) }}</td>
+        <td class="num opt">{{ r.stats.get('purged', 0) }}</td>
+        <td class="num">{{ r.stats.get('duration_s', '') }}{% if r.stats.get('duration_s') is not none %} s{% endif %}</td>
+        <td>{{ r.error or '' }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}{{ empty('No run yet', 'Start one with “Run now”, or wait for the next scheduled run.') }}{% endif %}
+</section>
 {% endblock %}

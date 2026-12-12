@@ -101,7 +101,7 @@ def test_review_journey(server, page):
     page.click("main button[type=submit]")
     page.wait_for_url(base + "/")  # H1: Home after login
     shot(page, "home")
-    page.click(".tile:has-text('To review')")
+    page.click(".kpi:has-text('To review')")
     page.wait_for_url("**/review")
     assert page.locator("text=old-doctor.md").count() == 1
     assert page.locator("text=Proposal less sensitive than current").count() == 1
@@ -186,7 +186,7 @@ def test_first_launch_setup_then_settings(first_launch, page):
     page.fill("#kura_token", "kura_e2e_token")
     page.fill("#model", "qwen3.5:9b")
     page.check("input[name=shuffle_categories]")
-    page.click(".row button:has-text('Save')")
+    page.click(".savebar button:has-text('Save')")
     page.wait_for_url("**/admin")
     assert page.locator("[role=status]").inner_text().startswith("Settings saved")
     s = store.get()

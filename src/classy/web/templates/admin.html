@@ -1,106 +1,110 @@
 {% extends "base.html" %}
 {% set active = 'admin' %}
 {% block title %}Administration{% endblock %}
-{% macro info(key) -%}
-<span class="help"><button type="button" class="info" tabindex="-1" aria-label="Help">i</button><span class="tip" role="tooltip">{{ help(key) }}</span></span>
+{% macro info(key) -%}<button type="button" class="info" tabindex="-1" aria-label="Help">i</button><span class="tip" role="tooltip">{{ help(key) }}</span>{%- endmacro %}
+{% macro lbl(text, key) -%}<span class="lbl">{{ text }}{{ info(key) }}</span>{%- endmacro %}
+{% macro field(f, v) -%}
+{% if f.kind == 'schedules' %}
+<div class="field wide">
+  {{ lbl(f.label, f.name) }}
+  <div class="schedules">
+  {% for x in v %}
+    <div class="schedule">
+      <input type="checkbox" name="schedule_on_{{ loop.index0 }}" aria-label="Enabled: {{ x.cron }}" {{ 'checked' if x.enabled }}>
+      <input id="schedule_cron_{{ loop.index0 }}" name="schedule_cron_{{ loop.index0 }}" value="{{ x.cron }}" aria-label="Cron" spellcheck="false">
+    </div>
+  {% endfor %}
+  {% if v | length < max_schedules %}
+    <div class="schedule">
+      <input type="checkbox" name="schedule_on_{{ v | length }}" aria-label="Enabled: new schedule" checked>
+      <input id="schedule_cron_{{ v | length }}" name="schedule_cron_{{ v | length }}" value="" aria-label="New cron" placeholder="Add: e.g. 0 13 * * 1-5" spellcheck="false">
+    </div>
+  {% endif %}
+  </div>
+</div>
+{% elif f.kind == 'bool' %}
+<div class="field"><span class="lbl">&nbsp;</span><label class="check"><input type="checkbox" name="{{ f.name }}" {{ 'checked' if v }}> {{ f.label }}{{ info(f.name) }}</label></div>
+{% elif f.kind == 'secret' %}
+<div class="field">
+  <label for="{{ f.name }}">{{ lbl(f.label, f.name) }}<input id="{{ f.name }}" name="{{ f.name }}" type="password" autocomplete="off" placeholder="{{ 'Set: leave empty to keep' if saved[f.name] else 'Not set' }}"></label>
+  {% if saved[f.name] %}<label class="check"><input type="checkbox" name="clear_{{ f.name }}"> Remove</label>{% endif %}
+</div>
+{% elif f.kind == 'pem' %}
+<label for="{{ f.name }}" class="wide">{{ lbl(f.label, f.name) }}<textarea id="{{ f.name }}" name="{{ f.name }}" rows="6" spellcheck="false" placeholder="-----BEGIN CERTIFICATE-----">{{ v }}</textarea></label>
+{% else %}
+<label for="{{ f.name }}">{{ lbl(f.label, f.name) }}
+  {% if f.kind == 'model' and models %}
+  <select id="{{ f.name }}" name="{{ f.name }}">
+    {% if v not in model_names %}<option value="{{ v }}" selected>{{ v }} — not installed</option>{% endif %}
+    {% for m in models %}<option value="{{ m.name }}" {{ 'selected' if m.name == v }}>{{ m.label }}</option>{% endfor %}
+  </select>
+  {% elif f.kind == 'category' and active_categories %}
+  <select id="{{ f.name }}" name="{{ f.name }}">
+    <option value="" {{ 'selected' if not v }}>(most sensitive)</option>
+    {% for c in active_categories %}<option {{ 'selected' if c == v }}>{{ c }}</option>{% endfor %}
+  </select>
+  {% elif f.kind == 'choice' %}
+  <select id="{{ f.name }}" name="{{ f.name }}">
+    {% for c in f.choices %}<option {{ 'selected' if c == v }}>{{ c }}</option>{% endfor %}
+  </select>
+  {% else %}
+  <input id="{{ f.name }}" name="{{ f.name }}" value="{{ v }}"{% if f.kind in ('int', 'float') %} inputmode="decimal"{% endif %}{% if f.kind == 'model' %} placeholder="Ollama unreachable: type the name"{% endif %}>
+  {% endif %}
+  {% if f.name == 'num_ctx' and max_ctx %}<span class="hint">Model maximum: {{ '{:,}'.format(max_ctx) | replace(',', ' ') }}</span>{% endif %}
+</label>
+{% endif %}
 {%- endmacro %}
 {% block content %}
-<h1>Administration</h1>
-{% if error %}<p class="banner error" role="alert">Not saved. {{ error }}</p>{% endif %}
-<form method="post" action="/admin" class="settings">
+<div class="page-head"><div><h1>Administration</h1><p class="meta">Applies from the next run; schedules and logs at once.</p></div></div>
+{% if error %}<p class="banner err" role="alert">Not saved. {{ error }}</p>{% endif %}
+<div class="settings-layout">
+<nav class="settings-nav" aria-label="Sections">
+  {% for group in groups %}<a href="#s-{{ group | lower }}">{{ group }}</a>{% endfor %}
+  <a href="#s-categories">Kura categories</a>
+</nav>
+<div>
+<form method="post" action="/admin" class="form settings-form">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   {# Enter in a field submits the first button of the form: it must be Save, not the test alert. #}
   <button type="submit" class="sr" tabindex="-1" aria-hidden="true">Save</button>
   {% for group in groups %}
-  {# U4: Kura folds once it answers; the other groups stay open. Fields of a folded group are still sent. #}
-  <details class="group" {{ 'open' if group != 'Kura' or not kura }}>
-    <summary>
-      <span class="legend">{{ group }}</span>{{ info('group:' ~ group) }}
+  <section class="card set" id="s-{{ group | lower }}" aria-labelledby="t-{{ group | lower }}">
+    <div class="set-head">
+      <h2 id="t-{{ group | lower }}" class="lbl">{{ group }}{{ info('group:' ~ group) }}
       {% if group == 'Kura' %}
-        {% if kura %}<span class="tag ok">reachable</span> <span class="hint">version {{ kura }}</span>
-        {% elif not configured %}<span class="tag warn">not configured</span>
-        {% else %}<span class="tag bad">unreachable</span> <span class="cause">{{ kura_cause or '' }}</span>{% endif %}
+        {% if kura %}<span class="tag ok dot">reachable</span> <span class="meta">version {{ kura }}</span>
+        {% elif not configured %}<span class="tag warn dot">not configured</span>
+        {% else %}<span class="tag err dot">unreachable</span>{% endif %}
       {% elif group == 'Ollama' %}
-        {% if ollama %}<span class="tag ok">reachable</span> <span class="hint">version {{ ollama }} · {{ models | length }} model{{ 's' if models | length != 1 }}</span>
-        {% else %}<span class="tag bad">unreachable</span>{% endif %}
+        {% if ollama %}<span class="tag ok dot">reachable</span> <span class="meta">version {{ ollama }} · {{ models | length }} model{{ 's' if models | length != 1 }}</span>
+        {% else %}<span class="tag err dot">unreachable</span>{% endif %}
       {% endif %}
-    </summary>
-    <div class="fields">
-    {% for f in fields if f.group == group %}
-      {% set v = values[f.name] %}
-      <div class="field {{ 'wide' if f.kind in ('pem', 'schedules') }}{{ ' check' if f.kind == 'bool' }}">
-      {% if f.kind == 'schedules' %}
-        <span class="lbl">{{ f.label }}{{ info(f.name) }}</span>
-        <div class="schedules">
-        {% for x in v %}
-          <div class="schedule">
-            <input type="checkbox" name="schedule_on_{{ loop.index0 }}" aria-label="Enabled: {{ x.cron }}" {{ 'checked' if x.enabled }}>
-            <input id="schedule_cron_{{ loop.index0 }}" name="schedule_cron_{{ loop.index0 }}" value="{{ x.cron }}" aria-label="Cron" spellcheck="false">
-          </div>
-        {% endfor %}
-        {% if v | length < max_schedules %}
-          <div class="schedule">
-            <input type="checkbox" name="schedule_on_{{ v | length }}" aria-label="Enabled: new schedule" checked>
-            <input id="schedule_cron_{{ v | length }}" name="schedule_cron_{{ v | length }}" value="" aria-label="New cron" placeholder="Add: e.g. 0 13 * * 1-5" spellcheck="false">
-          </div>
-        {% endif %}
-        </div>
-      {% elif f.kind == 'bool' %}
-        <label><input type="checkbox" name="{{ f.name }}" {{ 'checked' if v }}> {{ f.label }}{{ info(f.name) }}</label>
-      {% else %}
-        <label for="{{ f.name }}">{{ f.label }}{{ info(f.name) }}</label>
-        {% if f.kind == 'secret' %}
-          <input id="{{ f.name }}" name="{{ f.name }}" type="password" autocomplete="off"
-            placeholder="{{ 'Set: leave empty to keep' if saved[f.name] else 'Not set' }}">
-          {% if saved[f.name] %}<label class="inline"><input type="checkbox" name="clear_{{ f.name }}"> Remove</label>{% endif %}
-        {% elif f.kind == 'pem' %}
-          <textarea id="{{ f.name }}" name="{{ f.name }}" rows="6" spellcheck="false"
-            placeholder="-----BEGIN CERTIFICATE-----">{{ v }}</textarea>
-        {% elif f.kind == 'model' and models %}
-          <select id="{{ f.name }}" name="{{ f.name }}">
-            {% if v not in model_names %}<option value="{{ v }}" selected>{{ v }} — not installed</option>{% endif %}
-            {% for m in models %}<option value="{{ m.name }}" {{ 'selected' if m.name == v }}>{{ m.label }}</option>{% endfor %}
-          </select>
-        {% elif f.kind == 'category' and active_categories %}
-          <select id="{{ f.name }}" name="{{ f.name }}">
-            <option value="" {{ 'selected' if not v }}>(most sensitive)</option>
-            {% for c in active_categories %}<option {{ 'selected' if c == v }}>{{ c }}</option>{% endfor %}
-          </select>
-        {% elif f.kind == 'choice' %}
-          <select id="{{ f.name }}" name="{{ f.name }}">
-            {% for c in f.choices %}<option {{ 'selected' if c == v }}>{{ c }}</option>{% endfor %}
-          </select>
-        {% else %}
-          <input id="{{ f.name }}" name="{{ f.name }}" value="{{ v }}"
-            {% if f.kind in ('int', 'float') %}inputmode="decimal"{% endif %}{% if f.kind == 'model' %} placeholder="Ollama unreachable: type the name"{% endif %}>
-        {% endif %}
-        {% if f.name == 'num_ctx' and max_ctx %}<p class="hint">Model maximum: {{ '{:,}'.format(max_ctx) | replace(',', ' ') }}</p>{% endif %}
-      {% endif %}
-      </div>
-    {% endfor %}
-    {% if group == 'Alerts' %}
-      <div class="field action">
-        <button type="submit" class="secondary" formaction="/admin/test-alert">Send a test alert</button>
-      </div>
-    {% endif %}
+      </h2>
+      <p class="meta">{{ intro(group) }}</p>
+      {% if group == 'Kura' and kura_cause %}<p class="cause">{{ kura_cause }}</p>{% endif %}
     </div>
-  </details>
+    {% if group == 'Kura' %}<details class="fold" {{ 'open' if not kura }}><summary>{{ 'Kura settings' if kura else 'Kura settings (to fix)' }}</summary>{% endif %}
+    <div class="form-grid settings">
+      {% for f in fields if f.group == group %}{{ field(f, values[f.name]) }}{% endfor %}
+      {% if group == 'Alerts' %}<div class="action"><button type="submit" class="secondary" formaction="/admin/test-alert">Send a test alert</button></div>{% endif %}
+    </div>
+    {% if group == 'Kura' %}</details>{% endif %}
+  </section>
   {% endfor %}
-  <div class="row">
-    <button type="submit">Save</button>
-    <p class="hint">Applies from the next run; schedules and logs at once.</p>
-  </div>
+  <div class="savebar"><span class="meta">Secrets are never shown again: leave empty to keep them.</span><button type="submit">Save</button></div>
 </form>
 
-<h2>Kura categories <span class="hint">(as of the last run)</span></h2>
-{% if categories %}
-<table>
-  <thead><tr><th>Name</th><th>Label</th><th class="num">Level</th><th>Replaced by</th></tr></thead>
-  <tbody>
-    {% for c in categories %}<tr><td>{{ c.name }}</td><td>{{ c.label }}</td><td class="num">{{ c.level }} · {{ c.level_label }}</td><td>{{ c.replaced_by or '' }}</td></tr>{% endfor %}
-  </tbody>
-</table>
-{% else %}
-<p class="empty">No run yet.</p>
-{% endif %}
+<section class="card flush" id="s-categories">
+  <div class="card-head"><div><h2>Kura categories</h2><p class="meta">As of the last run.</p></div></div>
+  {% if categories %}
+  <div class="scroll"><table>
+    <thead><tr><th>Name</th><th>Label</th><th class="num">Level</th><th>Replaced by</th></tr></thead>
+    <tbody>
+      {% for c in categories %}<tr><td class="cell-main">{{ c.name }}</td><td>{{ c.label }}</td><td class="num">{{ c.level }} · {{ c.level_label }}</td><td>{{ c.replaced_by or '' }}</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<div class="empty-state"><strong>No run yet</strong>Categories are read from Kura at each run.</div>{% endif %}
+</section>
+</div>
+</div>
 {% endblock %}

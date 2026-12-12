@@ -95,8 +95,9 @@ def build(db: Database, catalog: list[Category], next_run: str | None) -> Home:
     else:
         tiles.append(Tile("Last run", "—", "none yet", "/runs"))
     if next_run:
-        when, _, zone = next_run.rpartition(" ")
-        tiles.append(Tile("Next run", when or zone, zone if when else "", "/admin"))
+        day, _, rest = next_run.partition(" ")  # "2027-01-01 03:00 CET": the hour as value, the day below
+        hour, _, zone = rest.partition(" ")
+        tiles.append(Tile("Next run", hour or day, f"{day} {zone}".strip() if hour else "", "/admin"))
     else:
         tiles.append(Tile("Next run", "none", "no schedule enabled", "/admin"))
 

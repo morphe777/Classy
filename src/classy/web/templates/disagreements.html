@@ -1,27 +1,26 @@
 {% extends "base.html" %}
-{% from "_macros.html" import actions, confidence %}
+{% from "_macros.html" import actions, confidence, empty %}
 {% set active = 'disagreements' %}
 {% block title %}Disagreements{% endblock %}
 {% block content %}
-<h1>Disagreements with your classifications</h1>
-<p class="hint">Classy never overwrites your classification. Keep yours, or accept the proposal.</p>
-{% if rows %}
-<table>
-  <thead><tr><th>Note</th><th>Yours</th><th>Proposal</th><th class="num">Confidence</th><th>Why</th><th>Actions</th></tr></thead>
-  <tbody>
-  {% for row in rows %}
-    <tr>
-      <td class="path">{{ row.path }}</td>
-      <td data-label="Yours">{{ row.kura_category or '—' }}</td>
-      <td data-label="Proposal">{{ row.proposed }}{% if row.mixed %} <span class="tag warn">split</span>{% endif %}</td>
-      <td data-label="Confidence" class="num">{{ confidence(row) }}</td>
-      <td>{% if row.reason %}<div class="reason">{{ row.reason }}</div>{% endif %}</td>
-      <td>{{ actions(row, categories, csrf, '/disagreements') }}</td>
-    </tr>
-  {% endfor %}
-  </tbody>
-</table>
-{% else %}
-<p class="empty">No disagreement.</p>
-{% endif %}
+<div class="page-head"><div><h1>Disagreements with your classifications</h1><p class="meta">Classy never overwrites your classification. Keep yours, or accept the proposal.</p></div></div>
+<section class="card flush">
+  {% if rows %}
+  <div class="scroll"><table class="cards">
+    <thead><tr><th>Note</th><th>Yours</th><th>Proposal</th><th class="num">Confidence</th><th>Why</th><th class="num">Actions</th></tr></thead>
+    <tbody>
+    {% for row in rows %}
+      <tr>
+        <td class="path cell-main">{{ row.path }}</td>
+        <td data-label="Yours">{{ row.kura_category or '—' }}</td>
+        <td data-label="Proposal">{{ row.proposed }}{% if row.mixed %} <span class="tag warn">split</span>{% endif %}</td>
+        <td data-label="Confidence" class="num">{{ confidence(row) }}</td>
+        <td>{% if row.reason %}<div class="reason">{{ row.reason }}</div>{% endif %}</td>
+        <td class="actions">{{ actions(row, categories, csrf, '/disagreements') }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}{{ empty('No disagreement', 'When Classy proposes another category than yours, it appears here.') }}{% endif %}
+</section>
 {% endblock %}

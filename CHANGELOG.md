@@ -4,6 +4,14 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [Sem
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-12
+### Changed
+- Apparence harmonisée avec Kura : même feuille de style (couleurs bleues de Classy), mêmes tailles de texte, boutons, champs, pastilles d'état, bandeaux, cartes, tableaux et bulles d'aide.
+- Accueil : tuiles et graphiques en barres de Kura ; le prochain run affiche l'heure, le jour en dessous.
+- Administration sur le modèle des réglages de Kura : sommaire collant à gauche, une carte par section avec une phrase de présentation, barre « Save » collée en bas de l'écran ; les réglages de Kura sont repliés tant que Kura répond.
+- Connexion et premier lancement : icône et nom centrés, comme Kura.
+- Runs : « Run now » et « Reclassify all » en haut à droite de la page.
+
 ## [0.4.1] - 2026-12-12
 ### Changed
 - Barre du haut sur le modèle de Kura : fond clair teinté de bleu (l'icône ressort), menu aligné sur le bord des blocs.
