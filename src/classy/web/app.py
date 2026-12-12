@@ -72,7 +72,7 @@ PUBLIC = {(r.method, r.path) for r in ROUTES if r.access == "public"}
 class Status:
     """What the Administration page shows about Kura and Ollama (callables: checked on display)."""
 
-    kura_version: Callable[[], str | None]
+    kura_check: Callable[[], tuple[str | None, str | None]]  # (version, None) or (None, cause)
     ollama_version: Callable[[], str | None]
     next_run: Callable[[], str | None]
     ollama_models: Callable[[], list[str]] = list
@@ -298,6 +298,7 @@ def create_app(
         return RedirectResponse("/runs", status_code=303)
 
     def admin_page(request: Request, values: Settings, code: int = 200, error: str | None = None) -> HTMLResponse:
+        kura = status.kura_check()
         return page(
             request,
             "admin.html",
@@ -310,7 +311,8 @@ def create_app(
             saved=store.get(),
             models=status.ollama_models(),
             active_categories=[c.name for c in Catalog(db.catalog()).active],
-            kura=status.kura_version(),
+            kura=kura[0],
+            kura_cause=kura[1],
             ollama=status.ollama_version(),
             categories=db.catalog(),
         )

@@ -5,7 +5,7 @@
 <h1>Administration</h1>
 <table class="stats">
   <tbody>
-    <tr><th>Kura</th><td>{% if kura %}<span class="tag ok">reachable</span> version {{ kura }}{% elif not configured %}<span class="tag warn">not configured</span>{% else %}<span class="tag bad">unreachable</span>{% endif %}</td></tr>
+    <tr><th>Kura</th><td>{% if kura %}<span class="tag ok">reachable</span> version {{ kura }}{% elif not configured %}<span class="tag warn">not configured</span>{% else %}<span class="tag bad">unreachable</span> {{ kura_cause or '' }}{% endif %}</td></tr>
     <tr><th>Ollama</th><td>{% if ollama %}<span class="tag ok">reachable</span> version {{ ollama }}{% else %}<span class="tag bad">unreachable</span>{% endif %}</td></tr>
   </tbody>
 </table>

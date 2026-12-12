@@ -392,3 +392,42 @@ def test_d26_base_of_0_1_0_gets_the_runs_config_column(tmp_path):
     assert db.runs()[0].config == {}
     db.start_run("manual", "2026-12-12T03:00:00", {"model": "m"})
     assert db.runs()[0].config == {"model": "m"}
+
+
+# -- why Kura is unreachable (Administration) --------------------------------------------------
+def _fail(exc: Exception) -> str:
+    from classy.kura import explain_failure
+
+    def h(request):
+        raise exc
+
+    c = KuraClient("https://kura.test/mcp", "t", transport=httpx.MockTransport(h))
+    with pytest.raises(Exception) as caught:
+        c.initialize()
+    return explain_failure(caught.value)
+
+
+def test_kura_failure_causes_are_explained():
+    ssl_msg = "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed certificate in certificate chain"
+    assert "paste the private CA" in _fail(httpx.ConnectError(ssl_msg))
+    assert "does not match the host name" in _fail(
+        httpx.ConnectError("[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: Hostname mismatch")
+    )
+    assert "DNS" in _fail(httpx.ConnectError("[Errno -2] Name or service not known"))
+    assert "connection refused" in _fail(httpx.ConnectError("[Errno 111] Connection refused"))
+    assert "timeout" in _fail(httpx.ConnectTimeout("timed out"))
+
+
+def test_kura_answer_causes_are_explained():
+    from classy.kura import explain_failure
+
+    def answering(status: int, body: bytes = b"{}", ctype: str = "application/json") -> str:
+        t = httpx.MockTransport(lambda r: httpx.Response(status, content=body, headers={"content-type": ctype}))
+        with pytest.raises(Exception) as caught:
+            KuraClient("https://kura.test/mcp", "t", transport=t).initialize()
+        return explain_failure(caught.value)
+
+    assert "token refused" in answering(401)
+    assert "HTTP 404" in answering(404)
+    assert "HTTP 502" in answering(502)
+    assert "check the path" in answering(200, b"<html>not mcp</html>", "text/html")

@@ -58,7 +58,7 @@ def server(tmp_path):
         db, kura, Classifier(ScriptedLlm(rule), "qwen3.5:4b", 3, 8192, seed=3), ListAlerter(), 0.67, "", now
     )
     runner.run("scheduled")
-    status = Status(lambda: "0.6.0", lambda: "0.13.0", lambda: "2027-01-01 03:00 CET", lambda: ["qwen3.5:4b"])
+    status = Status(lambda: ("0.6.0", None), lambda: "0.13.0", lambda: "2027-01-01 03:00 CET", lambda: ["qwen3.5:4b"])
     store = SettingsStore(db)
     store.save(Settings(kura_url="https://kura.test/mcp", kura_token="kura_x"))
     app = create_app(Boot(secure_cookies=False), db, runner, status, store)
@@ -143,7 +143,9 @@ def first_launch(tmp_path):
     runner = Runner(db, kura, Classifier(ScriptedLlm(lambda u, n: "Technical"), "f", 1, 8192), ListAlerter(), 0.67,
                     "", now)  # fmt: skip
     store = SettingsStore(db)
-    app = create_app(Boot(secure_cookies=False), db, runner, Status(lambda: None, lambda: None, lambda: None), store)
+    app = create_app(
+        Boot(secure_cookies=False), db, runner, Status(lambda: (None, None), lambda: None, lambda: None), store
+    )
     for base, *_ in serve(app, kura, runner):
         yield base, app, store
 

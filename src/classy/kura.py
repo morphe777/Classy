@@ -231,3 +231,35 @@ def _float(v: object) -> float | None:
         return float(v) if v is not None else None  # type: ignore[arg-type]
     except (TypeError, ValueError):
         return None
+
+
+def explain_failure(e: BaseException) -> str:
+    """Why Kura could not be reached, in words for the Administration page. Fixed phrases only: an
+    exception message may hold a host name, never note content, but the page shows no raw text."""
+    text = str(e)
+    if isinstance(e, KuraError):
+        if e.code == "unauthorized":
+            return "token refused (HTTP 401/403): check the Kura token and its Classement capability"
+        if e.code == "rate_limited":
+            return "token quota reached (HTTP 429): try again later"
+        return "the URL does not answer like Kura's MCP endpoint: check the path (…/mcp)"
+    if isinstance(e, httpx.TimeoutException):
+        return "timeout: Kura does not answer from Classy's network"
+    if isinstance(e, httpx.HTTPStatusError):
+        code = e.response.status_code
+        if code == 404:
+            return "HTTP 404: check the path of the URL (…/mcp)"
+        return f"HTTP {code} from Kura or the proxy in front of it"
+    if isinstance(e, httpx.ConnectError | ssl.SSLError):
+        if "CERTIFICATE_VERIFY_FAILED" in text and "mismatch" in text.lower():
+            return "certificate does not match the host name of the URL"
+        if "CERTIFICATE_VERIFY_FAILED" in text:
+            return "certificate not trusted: paste the private CA (PEM) that signs Kura's certificate"
+        if any(s in text for s in ("Name or service not known", "nodename nor servname", "Temporary failure in name")):
+            return "host name not found (DNS) from Classy's network"
+        if "Connection refused" in text:
+            return "connection refused: wrong port, or Kura is stopped"
+        return "cannot connect (network or TLS)"
+    if isinstance(e, ValueError | json.JSONDecodeError):
+        return "the URL does not answer like Kura's MCP endpoint: check the path (…/mcp)"
+    return f"unexpected error ({type(e).__name__})"

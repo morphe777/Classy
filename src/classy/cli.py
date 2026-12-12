@@ -74,7 +74,7 @@ def cmd_serve(app: App) -> int:
         app.scheduler.reschedule(s.cron, s.tz)
 
     status = Status(
-        kura_version=app.services.kura_version,
+        kura_check=app.services.kura_check,
         ollama_version=app.services.ollama_version,
         next_run=lambda: app.scheduler.next_run().strftime("%Y-%m-%d %H:%M %Z"),
         ollama_models=app.services.ollama_models,

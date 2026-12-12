@@ -38,6 +38,7 @@ ALLOWED_FIELDS = frozenset(
         "step",
         "code",
         "error",
+        "cause",
         "tool",
         "wait_s",
         "alert_lines",

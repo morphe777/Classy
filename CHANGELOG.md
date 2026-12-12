@@ -7,6 +7,7 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [Sem
 ## [0.2.1] - 2026-12-12
 ### Added
 - Icône de Classy (note étiquetée) : barre du haut, favicon (16, 32, 48 px), icône iPhone (180 px), PNG 512×512 (`install/icon-512.png`).
+- Administration : cause précise quand Kura est injoignable (CA manquante, jeton refusé, hôte introuvable, port fermé, délai, chemin de l'URL, HTTP n), aussi écrite dans les logs (`kura check failed`, champ `cause`).
 
 ## [0.2.0] - 2026-12-12
 ### Changed

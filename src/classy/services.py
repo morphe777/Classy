@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 from classy.alerts import AlertPort, NullAlerter, TelegramAlerter
 from classy.classifier import Classifier
 from classy.config import Settings, SettingsStore
-from classy.kura import KuraClient
+from classy.kura import KuraClient, explain_failure
 from classy.llm import OllamaClient
 from classy.runner import NotConfigured, RunConfig
 
@@ -74,12 +74,16 @@ class Services:
         )
 
     # -- Administration status -------------------------------------------------------------
-    def kura_version(self) -> str | None:
+    def kura_check(self) -> tuple[str | None, str | None]:
+        """(Kura's version, None) or (None, why it failed) for the Administration page."""
         try:
-            return self.kura().initialize()
-        except Exception as e:  # unreachable, refused, not configured: shown as unreachable
-            log.info("kura check failed", extra={"error": type(e).__name__})
-            return None
+            return self.kura().initialize() or "?", None
+        except NotConfigured:
+            return None, None
+        except Exception as e:  # any failure is explained on the page and logged (type and cause)
+            cause = explain_failure(e)
+            log.info("kura check failed", extra={"error": type(e).__name__, "cause": cause})
+            return None, cause
 
     def ollama_version(self) -> str | None:
         return self.ollama().version()

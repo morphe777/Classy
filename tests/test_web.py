@@ -31,7 +31,14 @@ def saved():
 
 
 @pytest.fixture
-def env(saved):
+def status():
+    return Status(
+        lambda: ("0.6.0", None), lambda: None, lambda: "2027-01-01 03:00 CET", lambda: ["qwen3.5:4b", "qwen3.5:9b"]
+    )
+
+
+@pytest.fixture
+def env(saved, status):
     db = Database(":memory:")
     auth.set_password(db, PASSWORD)
     store = SettingsStore(db)
@@ -40,7 +47,6 @@ def env(saved):
     runner = Runner(
         db, kura, Classifier(ScriptedLlm(keyword_rule), "fake", 3, 4096, seed=1), ListAlerter(), 0.67, "", now
     )
-    status = Status(lambda: "0.6.0", lambda: None, lambda: "2027-01-01 03:00 CET", lambda: ["qwen3.5:4b", "qwen3.5:9b"])
     app = create_app(BOOT, db, runner, status, store, saved.append)
     return TestClient(app), db, kura, runner
 
@@ -86,7 +92,7 @@ def first_launch():
     runner = Runner(
         db, FakeKura(CATS), Classifier(ScriptedLlm(keyword_rule), "f", 1, 4096), ListAlerter(), 0.67, "", now
     )
-    app = create_app(BOOT, db, runner, Status(lambda: None, lambda: None, lambda: None), SettingsStore(db))
+    app = create_app(BOOT, db, runner, Status(lambda: (None, None), lambda: None, lambda: None), SettingsStore(db))
     return TestClient(app), app, db
 
 
@@ -250,6 +256,14 @@ def test_d26_not_configured_shows_admin_first(env):
     r = client.post("/login", data={"password": PASSWORD}, follow_redirects=False)
     assert r.headers["location"] == "/admin"
     assert "Classy is not configured yet" in client.get("/review").text
+
+
+def test_admin_explains_why_kura_is_unreachable(env, status):
+    client, *_ = env
+    login(client)
+    status.kura_check = lambda: (None, "token refused (HTTP 401/403): check the Kura token")
+    page = client.get("/admin").text
+    assert "unreachable" in page and "token refused (HTTP 401/403)" in page
 
 
 def test_d26_test_alert(env):
