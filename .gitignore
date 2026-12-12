@@ -10,6 +10,9 @@ data/
 .suivi/
 docs/audit/
 
+# Personal copies of the generated icons (the app uses src/classy/web/static/)
+images/
+
 # Personal Claude Code settings and dev skill
 .claude/settings.local.json
 .claude/skills/
