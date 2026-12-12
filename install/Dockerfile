@@ -1,8 +1,20 @@
 # syntax=docker/dockerfile:1
 # Classy — image (web UI + scheduler). Build from the repository root:
 #   docker build -f install/Dockerfile -t classy:dev .
-# Base pinned by digest (multi-arch index: arm64 for the Docker host, amd64 for dev). Same base as Kura.
+# Bases pinned by digest (multi-arch index: arm64 for the Docker host, amd64 for dev). Python: same base as Kura;
+# Node (front build only, not in the final image): same line as Memento.
 ARG PYTHON_IMAGE=python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+ARG NODE_IMAGE=node:24-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8
+
+# Front (D-31): React built to static files, served by the Python process.
+FROM ${NODE_IMAGE} AS web
+RUN npm install -g pnpm@12.15.0
+WORKDIR /web
+COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
+RUN pnpm install --frozen-lockfile
+COPY web/index.html web/vite.config.ts web/tsconfig.json ./
+COPY web/src ./src
+RUN pnpm build
 
 FROM ${PYTHON_IMAGE} AS build
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_CACHE_DIR=1 \
@@ -13,6 +25,7 @@ COPY pyproject.toml uv.lock README.md ./
 RUN uv sync --frozen --no-dev --no-install-project
 COPY src ./src
 COPY images ./images
+COPY --from=web /web/dist ./web/dist
 RUN uv sync --frozen --no-dev --no-editable
 
 FROM ${PYTHON_IMAGE} AS runtime

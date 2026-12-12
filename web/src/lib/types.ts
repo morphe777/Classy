@@ -1,0 +1,119 @@
+// Shapes returned by /api/v1 (src/classy/web/api.py).
+export interface Session {
+  authenticated: boolean;
+  setup_needed: boolean;
+  configured: boolean;
+  version: string;
+  min_length: number;
+}
+
+export interface Overview {
+  counts: Record<string, number>;
+  configured: boolean;
+  busy: boolean;
+  run: { id: number; done?: number; to_classify?: number } | null;
+}
+
+export interface Tile {
+  label: string;
+  value: string;
+  sub: string;
+  href: string;
+  tone: '' | 'ok' | 'warn' | 'bad';
+}
+
+export interface Bar {
+  label: string;
+  value: number;
+  text: string;
+  title: string;
+  share: number;
+}
+
+export interface Home {
+  tiles: Tile[];
+  categories: Bar[];
+  speed: Bar[];
+  volume: Bar[];
+  agreement: Bar[];
+}
+
+export interface Note {
+  path: string;
+  current: string | null;
+  proposed: string | null;
+  confidence: number | null;
+  votes: Record<string, number>;
+  mixed: boolean;
+  reason: string | null;
+  motives: { code: string; text: string }[];
+  action: string | null;
+  since: string;
+}
+
+export interface CategoryRef {
+  name: string;
+  level: number;
+}
+
+export interface Notes {
+  rows: Note[];
+  categories: CategoryRef[];
+}
+
+export interface Run {
+  id: number;
+  kind: string;
+  started: string;
+  status: string;
+  model: string;
+  stats: Record<string, number | undefined>;
+  error: string | null;
+}
+
+export interface Runs {
+  runs: Run[];
+  counts: Record<string, number>;
+  categories: Record<string, number>;
+  next_run: string | null;
+  busy: boolean;
+}
+
+export interface Schedule {
+  cron: string;
+  enabled: boolean;
+}
+
+export type Value = string | number | boolean | Schedule[];
+
+export interface Field {
+  name: string;
+  label: string;
+  group: string;
+  kind: 'text' | 'int' | 'float' | 'bool' | 'secret' | 'pem' | 'model' | 'category' | 'choice' | 'schedules';
+  choices: string[];
+  help: string;
+}
+
+export interface Category {
+  name: string;
+  label: string;
+  description: string;
+  level: number;
+  level_label: string;
+  replaced_by: string | null;
+}
+
+export interface SettingsData {
+  values: Record<string, Value>;
+  secrets_set: Record<string, boolean>;
+  fields: Field[];
+  groups: { name: string; intro: string; help: string }[];
+  max_schedules: number;
+  configured: boolean;
+  kura: { version: string | null; cause: string | null };
+  ollama: { version: string | null; models: { name: string; label: string }[] };
+  max_context: number | null;
+  categories: Category[];
+  active_categories: string[];
+}

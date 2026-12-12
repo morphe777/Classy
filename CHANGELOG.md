@@ -4,6 +4,19 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [Sem
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-12
+### Changed
+- **Front séparé du back** (D-31), sur le modèle de Memento : API JSON `/api/v1` (décrite en OpenAPI) et front React (Vite, TanStack Router et Query) dans `web/`. Une seule image, un seul port : rien ne change pour le déploiement.
+- Même apparence qu'en 0.5.0 (feuille de style de Kura, bleu de Classy).
+
+### Added
+- Progression du run en direct (bandeau, compteurs du menu), sans recharger la page ; à la fin du run, chaque page se met à jour.
+- Administration : la barre « Save » signale les modifications non enregistrées, et le navigateur prévient avant de quitter la page ; le contexte maximum suit le modèle choisi, avant d'enregistrer ; les bulles d'aide restent dans l'écran.
+- Thème changé sans recharger la page.
+
+### Security
+- Requêtes qui modifient : JSON et même origine obligatoires, en plus du cookie SameSite=Strict ; CSP `script-src 'self'`.
+
 ## [0.5.0] - 2026-12-12
 ### Changed
 - Apparence harmonisée avec Kura : même feuille de style (couleurs bleues de Classy), mêmes tailles de texte, boutons, champs, pastilles d'état, bandeaux, cartes, tableaux et bulles d'aide.

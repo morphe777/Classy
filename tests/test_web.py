@@ -1,4 +1,5 @@
-"""Web UI: every route in ROUTES checked anonymous and logged in (ia.md), login, CSRF, review actions."""
+"""API /api/v1 (D-31): every route in ROUTES checked anonymous and logged in (ia.md), login, setup, CSRF
+defences, review actions, Administration. The same rules as the former server-rendered pages."""
 
 from __future__ import annotations
 
@@ -12,18 +13,18 @@ from classy import __version__
 from classy.classifier import Classifier
 from classy.config import Boot, Settings, SettingsStore
 from classy.db import Database
+from classy.kura import KuraError
 from classy.llm import ModelInfo
 from classy.runner import Runner
-from classy.web import auth
+from classy.web import api, auth
 from classy.web.app import ROUTES, Status, create_app
 from tests.conftest import CATS
 from tests.fakes import FakeKura, FakeNote, ListAlerter, ScriptedLlm, keyword_rule, now
 
 PASSWORD = "correct horse battery"
-
-
 BOOT = Boot(secure_cookies=False)
 CONFIGURED = Settings(kura_url="https://kura.test/mcp", kura_token="kura_secret_token")
+API = "/api/v1"
 
 
 @pytest.fixture
@@ -55,42 +56,91 @@ def env(saved, status):
     return TestClient(app), db, kura, runner
 
 
-def login(client: TestClient) -> str:
-    r = client.post("/login", data={"password": PASSWORD}, follow_redirects=False)
-    assert r.status_code == 303
-    page = client.get("/review").text
-    return re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+def login(client: TestClient) -> None:
+    r = client.post(f"{API}/session/login", json={"password": PASSWORD})
+    assert r.status_code == 200, r.text
 
 
+def wait(runner: Runner) -> None:
+    for _ in range(300):
+        if not runner.busy:
+            return
+        time.sleep(0.01)
+
+
+# -- access, security -----------------------------------------------------------------------------
 def test_every_route_access(env):
     client, *_ = env
+    declared = {(r.method, r.path) for r in ROUTES}
+    served = {
+        (m, route.path)
+        for route in client.app.routes
+        for m in getattr(route, "methods", ()) or ()
+        if route.path.startswith("/api/v1") and "{" not in route.path and m != "HEAD"
+    }
+    assert served <= declared, served - declared  # one list: nothing served that is not declared
     for r in ROUTES:
-        resp = client.request(r.method, r.path, follow_redirects=False, data={})
-        if r.access == "public":
-            assert resp.status_code in (200, 303), r
-        elif r.method == "GET":
-            assert resp.status_code == 303 and resp.headers["location"] == "/login", r
+        resp = client.request(r.method, r.path, json={})
+        if r.access == "session":
+            assert resp.status_code == 401 and resp.json()["code"] == "unauthenticated", r
         else:
-            assert resp.status_code == 401, r
+            assert resp.headers["content-type"] != "application/json" or resp.json().get("code") != "unauthenticated", r
     login(client)
     for r in ROUTES:
-        if r.method == "GET":
+        if r.method == "GET" and r.path not in (f"{API}/notes", f"{API}/settings/max-context"):
             assert client.get(r.path).status_code == 200, r
 
 
 def test_security_headers(env):
     client, *_ = env
-    h = client.get("/login").headers
-    assert "script-src 'none'" in h["content-security-policy"] and h["x-frame-options"] == "DENY"
+    h = client.get(f"{API}/session").headers
+    assert "script-src 'self'" in h["content-security-policy"] and h["x-frame-options"] == "DENY"
+    assert h["cache-control"] == "no-store"
+
+
+def test_d31_changes_must_be_json_and_same_origin(env):
+    """CSRF (OWASP): a form of another site can send neither JSON nor a matching Origin."""
+    client, db, kura, runner = env
+    login(client)
+    r = client.post(f"{API}/runs", data={"kind": "manual"})
+    assert r.status_code == 415 and not runner.busy
+    r = client.post(f"{API}/runs", json={"kind": "manual"}, headers={"Origin": "https://evil.example"})
+    assert r.status_code == 403 and r.json()["code"] == "cross_origin" and not runner.busy
+    r = client.post(f"{API}/session/login", data={"password": PASSWORD})
+    assert r.status_code == 415
+
+
+def test_session_cookie_is_strict_and_http_only(env):
+    client, *_ = env
+    r = client.post(f"{API}/session/login", json={"password": PASSWORD})
+    cookie = r.headers["set-cookie"].lower()
+    assert "samesite=strict" in cookie and "httponly" in cookie
 
 
 def test_wrong_password_refused(env, monkeypatch):
     client, *_ = env
-    monkeypatch.setattr(time, "sleep", lambda s: None)
-    r = client.post("/login", data={"password": "nope"})
-    assert "Wrong password" in r.text and client.get("/review", follow_redirects=False).status_code == 303
+    monkeypatch.setattr(api, "PAUSE_S", 0)
+    r = client.post(f"{API}/session/login", json={"password": "nope"})
+    assert r.status_code == 401 and r.json()["message"] == "Wrong password."
+    assert client.get(f"{API}/home").status_code == 401
+    assert client.get(f"{API}/session").json()["authenticated"] is False
 
 
+def test_logout(env):
+    client, *_ = env
+    login(client)
+    client.post(f"{API}/session/logout", json={})
+    assert client.get(f"{API}/home").status_code == 401
+
+
+def test_unknown_api_route_is_json_404(env):
+    client, *_ = env
+    login(client)
+    r = client.get(f"{API}/nope")
+    assert r.status_code == 404 and r.json()["code"] == "not_found"
+
+
+# -- first launch (D-27) --------------------------------------------------------------------------
 def first_launch():
     db = Database(":memory:")
     runner = Runner(
@@ -100,62 +150,59 @@ def first_launch():
     return TestClient(app), app, db
 
 
-def test_d27_first_launch_goes_to_setup_and_logs_the_code(caplog):
+def test_d27_first_launch_logs_the_code(caplog):
     caplog.set_level("WARNING")
     client, app, _ = first_launch()
     code = app.state.setup_code
     assert re.fullmatch(r"[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}", code)
     assert any(getattr(r, "setup_code", None) == code for r in caplog.records)
-    r = client.get("/review", follow_redirects=True)
-    assert r.url.path == "/setup" and "Setup code" in r.text
+    assert client.get(f"{API}/session").json()["setup_needed"] is True
 
 
 def test_d27_setup_needs_the_code_then_works_once(monkeypatch):
-    monkeypatch.setattr(time, "sleep", lambda s: None)
+    monkeypatch.setattr(api, "PAUSE_S", 0)
     client, app, db = first_launch()
     code = app.state.setup_code
-    r = client.post("/setup", data={"code": "AAAA-AAAA-AAAA", "password": PASSWORD, "again": PASSWORD})
-    assert r.status_code == 400 and "Wrong code" in r.text and not auth.has_password(db)
-    r = client.post("/setup", data={"code": code, "password": PASSWORD, "again": "other one entirely"})
-    assert "differ" in r.text and not auth.has_password(db)
-    r = client.post("/setup", data={"code": code, "password": "short", "again": "short"})
-    assert "12 characters" in r.text and not auth.has_password(db)
-    r = client.post(
-        "/setup", data={"code": code.lower().replace("-", " "), "password": PASSWORD, "again": PASSWORD},
-        follow_redirects=False,
-    )  # fmt: skip
-    assert r.status_code == 303 and r.headers["location"] == "/admin"  # logged in, not configured yet
+    setup = f"{API}/session/setup"
+    r = client.post(setup, json={"code": "AAAA-AAAA-AAAA", "password": PASSWORD, "again": PASSWORD})
+    assert r.status_code == 400 and "Wrong code" in r.json()["message"] and not auth.has_password(db)
+    r = client.post(setup, json={"code": code, "password": PASSWORD, "again": "other one entirely"})
+    assert "differ" in r.json()["message"] and not auth.has_password(db)
+    r = client.post(setup, json={"code": code, "password": "short", "again": "short"})
+    assert "12 characters" in r.json()["message"] and not auth.has_password(db)
+    r = client.post(setup, json={"code": code.lower().replace("-", " "), "password": PASSWORD, "again": PASSWORD})
+    assert r.status_code == 200 and r.json() == {"configured": False}  # logged in, not configured yet
     assert auth.check_password(db, PASSWORD) and app.state.setup_code is None
+    assert client.get(f"{API}/session").json()["authenticated"] is True
     other = TestClient(client.app)
-    r = other.post("/setup", data={"code": code, "password": "x" * 20, "again": "x" * 20}, follow_redirects=False)
-    assert r.headers["location"] == "/login" and auth.check_password(db, PASSWORD)
+    r = other.post(setup, json={"code": code, "password": "x" * 20, "again": "x" * 20})
+    assert r.status_code == 409 and auth.check_password(db, PASSWORD)
 
 
 def test_d27_no_setup_code_once_a_password_exists(env):
     client, *_ = env
     assert client.app.state.setup_code is None
-    assert client.get("/setup", follow_redirects=False).headers["location"] == "/login"
+    assert client.get(f"{API}/session").json()["setup_needed"] is False
 
 
-def test_post_without_csrf_refused(env):
-    client, *_ = env
-    login(client)
-    assert client.post("/runs", data={"kind": "manual"}).status_code == 403
+# -- review ---------------------------------------------------------------------------------------
+def classify(client, **body):
+    return client.post(f"{API}/notes/classify", json=body)
 
 
 def test_review_accept_writes_human_classification(env):
     client, db, kura, runner = env
     kura.notes = {"a.md": FakeNote("my diagnosis", "Health", "classifier")}
-    # proposal less sensitive than current → M5 review
-    runner.classifier.llm.rule = lambda u, n: "Technical"
+    runner.classifier.llm.rule = lambda u, n: "Technical"  # less sensitive than current → M5 review
     runner.run("manual")
-    csrf = login(client)
-    page = client.get("/review").text
-    assert "a.md" in page and "Proposal less sensitive than current" in page
-    r = client.post("/classify", data={"csrf": csrf, "path": "a.md", "action": "accept"}, follow_redirects=True)
-    assert "a.md → Technical (your classification)" in r.text
+    login(client)
+    rows = client.get(f"{API}/notes?status=review").json()["rows"]
+    assert rows[0]["path"] == "a.md"
+    assert {"code": "less_sensitive", "text": "Proposal less sensitive than current"} in rows[0]["motives"]
+    r = classify(client, path="a.md", action="accept")
+    assert r.json()["message"] == "a.md → Technical (your classification)."
     assert kura.notes["a.md"].category == "Technical" and kura.notes["a.md"].class_source == "human"
-    assert "Nothing to review" in client.get("/review").text
+    assert client.get(f"{API}/notes?status=review").json()["rows"] == []
 
 
 def test_review_keep_and_choose(env):
@@ -163,9 +210,9 @@ def test_review_keep_and_choose(env):
     kura.notes = {"a.md": FakeNote("x", "Health", "classifier"), "b.md": FakeNote("y", "Health", "classifier")}
     runner.classifier.llm.rule = lambda u, n: "Technical"
     runner.run("manual")
-    csrf = login(client)
-    client.post("/classify", data={"csrf": csrf, "path": "a.md", "action": "keep"})
-    client.post("/classify", data={"csrf": csrf, "path": "b.md", "action": "choose", "category": "Finance"})
+    login(client)
+    classify(client, path="a.md", action="keep")
+    classify(client, path="b.md", action="choose", category="Finance")
     assert (kura.notes["a.md"].category, kura.notes["a.md"].class_source) == ("Health", "human")
     assert (kura.notes["b.md"].category, kura.notes["b.md"].class_source) == ("Finance", "human")
 
@@ -176,9 +223,10 @@ def test_review_conflict_is_explained(env):
     runner.classifier.llm.rule = lambda u, n: "Technical"
     runner.run("manual")
     kura.notes["a.md"].content = "edited in Obsidian"
-    csrf = login(client)
-    r = client.post("/classify", data={"csrf": csrf, "path": "a.md", "action": "accept"}, follow_redirects=True)
-    assert "changed in the vault" in r.text and kura.notes["a.md"].category == "Health"
+    login(client)
+    r = classify(client, path="a.md", action="accept")
+    assert r.status_code == 409 and "changed in the vault" in r.json()["message"]
+    assert kura.notes["a.md"].category == "Health"
 
 
 def test_unknown_category_refused(env):
@@ -186,153 +234,156 @@ def test_unknown_category_refused(env):
     kura.notes = {"a.md": FakeNote("x", "Health", "classifier")}
     runner.classifier.llm.rule = lambda u, n: "Technical"
     runner.run("manual")
-    csrf = login(client)
-    r = client.post(
-        "/classify",
-        data={"csrf": csrf, "path": "a.md", "action": "choose", "category": "OldPrivate"},
-        follow_redirects=True,
-    )
-    assert "Unknown note or category" in r.text and kura.writes == []
+    login(client)
+    r = classify(client, path="a.md", action="choose", category="OldPrivate")
+    assert r.status_code == 400 and "Unknown note or category" in r.json()["message"] and kura.writes == []
+    assert client.get(f"{API}/notes?status=nope").status_code == 400
 
 
-def test_disagreements_page_lists_human_conflicts(env):
+def test_disagreements_list_human_conflicts(env):
     client, db, kura, runner = env
     kura.notes = {"h.md": FakeNote("my diagnosis", "Technical", "human")}
     runner.run("manual")
     login(client)
-    page = client.get("/disagreements").text
-    assert "h.md" in page and "Accept Health" in page and "Keep Technical" in page
+    rows = client.get(f"{API}/notes?status=disagreement").json()["rows"]
+    assert [(x["path"], x["current"], x["proposed"]) for x in rows] == [("h.md", "Technical", "Health")]
 
 
-def test_run_now_button_starts_a_run(env):
+def test_errors_are_listed_with_their_motive(env):
+    client, db, kura, runner = env
+    kura.notes = {"big.md": FakeNote("x")}
+    kura.fail_read["big.md"] = KuraError("invalid_argument", "Note trop volumineuse (> 200000 octets)")
+    runner.run("manual")
+    login(client)
+    rows = client.get(f"{API}/notes?status=error").json()["rows"]
+    assert rows[0]["path"] == "big.md" and rows[0]["motives"][0]["code"] == "too_large"
+
+
+# -- runs -----------------------------------------------------------------------------------------
+def test_run_now_starts_a_run(env):
     client, db, kura, runner = env
     kura.notes = {"a.md": FakeNote("docker")}
-    csrf = login(client)
-    r = client.post("/runs", data={"csrf": csrf, "kind": "manual"}, follow_redirects=True)
-    assert "started" in r.text
-    for _ in range(200):
-        if not runner.busy:
-            break
-        time.sleep(0.01)
-    assert db.runs()[0].status == "success" and "success" in client.get("/runs").text
+    login(client)
+    r = client.post(f"{API}/runs", json={"kind": "manual"})
+    assert r.json()["message"] == f"Run #{r.json()['id']} started."
+    wait(runner)
+    data = client.get(f"{API}/runs").json()
+    assert data["runs"][0]["status"] == "success" and data["counts"] == {"ok": 1}
+    assert client.post(f"{API}/runs", json={"kind": "everything"}).status_code == 400
+
+
+def test_overview_follows_a_run(env):
+    client, db, kura, runner = env
+    login(client)
+    data = client.get(f"{API}/overview").json()
+    assert data == {"counts": {}, "configured": True, "busy": False, "run": None}
+
+
+# -- Administration -------------------------------------------------------------------------------
+def settings_body(client: TestClient, **over) -> dict:
+    """The form as the front sends it: current values, secrets empty (= keep)."""
+    values = client.get(f"{API}/settings").json()["values"]
+    return {"values": {**values, **over}, "clear": []}
 
 
 def test_admin_shows_versions_and_hides_secrets(env):
     client, *_ = env
     login(client)
-    page = client.get("/admin").text
-    assert "0.6.0" in page and "unreachable" in page and f"Classy {__version__}" in page
-    assert "kura_secret_token" not in page and "Set: leave empty to keep" in page
-    assert '<option value="qwen3.5:9b" >qwen3.5:9b — 9.7B · Q4_K_M · 6.6 GB</option>' in page  # U5: from Ollama
-
-
-def admin_form(client: TestClient, csrf: str, **over: str) -> dict[str, str]:
-    """The form as the browser sends it: current values, secrets empty, unchecked boxes absent."""
-    page = client.get("/admin").text
-    form = dict(re.findall(r'<input id="(\w+)" name="\1" value="([^"]*)"', page))
-    for name, body in re.findall(r'<select id="(\w+)" name="\1">(.*?)</select>', page, re.S):
-        opt = re.search(r'<option( value="([^"]*)")?\s*selected\s*>([^<]*)<', body)
-        if opt:
-            form[name] = opt.group(2) if opt.group(1) else opt.group(3)
-    return {**form, "csrf": csrf, **over}
+    r = client.get(f"{API}/settings")
+    data = r.json()
+    assert data["kura"] == {"version": "0.6.0", "cause": None} and data["ollama"]["version"] is None
+    assert "kura_secret_token" not in r.text and data["secrets_set"]["kura_token"] is True
+    assert {"name": "qwen3.5:9b", "label": "qwen3.5:9b — 9.7B · Q4_K_M · 6.6 GB"} in data["ollama"]["models"]  # U5
+    assert client.get(f"{API}/session").json()["version"] == __version__
 
 
 def test_d26_admin_saves_settings_for_the_next_run(env, saved):
     client, db, *_ = env
-    csrf = login(client)
-    form = admin_form(client, csrf, model="qwen3.5:9b", schedule_cron_0="30 2 * * *", schedule_on_0="on",
-                      schedule_cron_1="0 13 * * 1-5")  # fmt: skip
-    r = client.post("/admin", data=form, follow_redirects=True)
-    assert "Settings saved" in r.text
+    login(client)
+    body = settings_body(
+        client,
+        model="qwen3.5:9b",
+        schedules=[{"cron": "30 2 * * *", "enabled": True}, {"cron": "0 13 * * 1-5", "enabled": False},
+                   {"cron": "", "enabled": True}],
+    )  # fmt: skip
+    r = client.put(f"{API}/settings", json=body)
+    assert r.status_code == 200 and r.json()["message"].startswith("Settings saved")
     s = SettingsStore(db).get()
     assert (s.model, s.kura_token) == ("qwen3.5:9b", "kura_secret_token")
     assert [(x.cron, x.enabled) for x in s.schedules] == [("30 2 * * *", True), ("0 13 * * 1-5", False)]
     assert saved[-1].enabled_crons == ["30 2 * * *"]  # schedules and logs applied at once
-    page = client.get("/admin").text
-    assert 'name="schedule_on_0" aria-label="Enabled: 30 2 * * *" checked' in page
-    assert 'name="schedule_cron_2"' in page  # an empty line to add one more
+    r = client.put(f"{API}/settings", json=settings_body(client))
+    assert r.json() == {"changed": [], "message": "Nothing changed."}
+
+
+def test_d26_secret_is_kept_when_empty_and_removed_on_request(env):
+    client, db, *_ = env
+    login(client)
+    client.put(f"{API}/settings", json=settings_body(client, kura_token=""))
+    assert SettingsStore(db).get().kura_token == "kura_secret_token"
+    body = settings_body(client)
+    body["clear"] = ["kura_token"]
+    client.put(f"{API}/settings", json=body)
+    assert SettingsStore(db).get().kura_token == ""
 
 
 def test_d26_admin_refuses_an_invalid_value_and_saves_nothing(env, saved):
     client, db, *_ = env
-    csrf = login(client)
-    r = client.post("/admin", data=admin_form(client, csrf, model="qwen3.5:9b", passes="0"))
-    assert r.status_code == 400 and "Not saved. Passes per note: 1 to 9" in r.text
-    assert 'value="qwen3.5:9b"' in r.text  # what was typed is shown again
+    login(client)
+    r = client.put(f"{API}/settings", json=settings_body(client, model="qwen3.5:9b", passes="0"))
+    assert r.status_code == 400 and r.json() == {"code": "invalid", "message": "Passes per note: 1 to 9"}
     assert SettingsStore(db).get().model == "qwen3.5:4b" and saved == []
 
 
-def test_d26_not_configured_shows_admin_first(env):
+def test_d26_not_configured(env):
     client, db, *_ = env
     SettingsStore(db).save(Settings())
-    r = client.post("/login", data={"password": PASSWORD}, follow_redirects=False)
-    assert r.headers["location"] == "/admin"
-    assert "Classy is not configured yet" in client.get("/review").text
+    r = client.post(f"{API}/session/login", json={"password": PASSWORD})
+    assert r.json() == {"configured": False}  # the front opens Administration
+    assert client.get(f"{API}/overview").json()["configured"] is False
 
 
 def test_admin_explains_why_kura_is_unreachable(env, status):
     client, *_ = env
     login(client)
     status.kura_check = lambda: (None, "token refused (HTTP 401/403): check the Kura token")
-    page = client.get("/admin").text
-    assert "unreachable" in page and "token refused (HTTP 401/403)" in page
+    data = client.get(f"{API}/settings").json()
+    assert data["kura"] == {"version": None, "cause": "token refused (HTTP 401/403): check the Kura token"}
 
 
 def test_u8_test_alert_uses_the_form_values_and_saves_nothing(env, status):
     client, db, *_ = env
     sent = []
     status.send_test_alert = sent.append
-    csrf = login(client)
-    r = client.post("/admin/test-alert", data=admin_form(client, csrf), follow_redirects=True)
-    assert "No Telegram bot set" in r.text and sent == []
-    form = admin_form(client, csrf, telegram_bot_token="b0t", telegram_chat_id="42")
-    r = client.post("/admin/test-alert", data=form, follow_redirects=True)
-    assert "Test alert sent" in r.text and (sent[0].telegram_bot_token, sent[0].telegram_chat_id) == ("b0t", "42")
+    login(client)
+    r = client.post(f"{API}/settings/test-alert", json=settings_body(client))
+    assert r.status_code == 400 and "No Telegram bot set" in r.json()["message"] and sent == []
+    body = settings_body(client, telegram_bot_token="b0t", telegram_chat_id="42")
+    r = client.post(f"{API}/settings/test-alert", json=body)
+    assert "Test alert sent" in r.json()["message"]
+    assert (sent[0].telegram_bot_token, sent[0].telegram_chat_id) == ("b0t", "42")
     assert SettingsStore(db).get().telegram_bot_token == ""  # not saved
 
+    def boom(s):
+        raise RuntimeError("telegram down")
 
-def test_logout(env):
-    client, *_ = env
-    csrf = login(client)
-    client.post("/logout", data={"csrf": csrf})
-    assert client.get("/review", follow_redirects=False).status_code == 303
-
-
-def test_icons_are_served_without_login(env):
-    client, *_ = env
-    page = client.get("/login").text
-    for path, kind in (("/images/favicon.ico", "image/"), ("/images/icon.svg", "image/svg"),
-                       ("/images/apple-touch-icon.png", "image/png")):  # fmt: skip
-        assert f'href="{path}"' in page or f'src="{path}"' in page
-        r = client.get(path)
-        assert r.status_code == 200 and r.headers["content-type"].startswith(kind), path
-
-
-# -- 0.4.0 interface ---------------------------------------------------------------------------
-def test_u1_theme_cycles_auto_light_dark_and_is_kept_in_a_cookie(env):
-    client, *_ = env
-    assert "data-theme" not in client.get("/login").text.split(">", 2)[1]  # auto: follows the system
-    for expected in ("light", "dark", "auto"):
-        r = client.post("/theme", data={"back": "/login"}, follow_redirects=False)
-        assert r.headers["location"] == "/login" and client.cookies.get("classy_theme") == expected
-    client.post("/theme", data={"back": "/login"})
-    assert '<html lang="en" data-theme="light">' in client.get("/login").text
-    r = client.post("/theme", data={"back": "//evil.example/x"}, follow_redirects=False)
-    assert r.headers["location"] == "/"  # never off-site
+    status.send_test_alert = boom
+    r = client.post(f"{API}/settings/test-alert", json=body)
+    assert r.status_code == 502 and "RuntimeError" in r.json()["message"]
 
 
 def test_u3_every_setting_and_group_has_formatted_help(env):
     from classy.config import FIELDS, GROUPS
-    from classy.web.help import HELP, render
+    from classy.web.help import HELP, INTRO, render
 
-    assert {f.name for f in FIELDS} | {f"group:{g}" for g in GROUPS} == set(HELP)
+    assert {f.name for f in FIELDS} | {f"group:{g}" for g in GROUPS} == set(HELP) and set(INTRO) == set(GROUPS)
     html = str(render("schedules"))
     assert '<span class="li"><code>0 3 * * *</code> = every day at 03:00</span>' in html
     assert "<strong>10</strong>" in html and "<em>" in html
     client, *_ = env
     login(client)
-    page = client.get("/admin").text
-    assert page.count('class="info" tabindex="-1"') == len(FIELDS) + len(GROUPS)  # TAB skips them
+    data = client.get(f"{API}/settings").json()
+    assert all(f["help"] for f in data["fields"]) and all(g["help"] and g["intro"] for g in data["groups"])
 
 
 def test_u3_help_escapes_html():
@@ -345,41 +396,66 @@ def test_u3_help_escapes_html():
         del h.HELP["__t"]
 
 
-def test_u4_kura_settings_fold_once_kura_answers(env, status):
-    client, *_ = env
-    login(client)
-    assert '<details class="fold" ><summary>Kura settings</summary>' in client.get("/admin").text
-    status.kura_check = lambda: (None, "timeout")
-    page = client.get("/admin").text
-    assert '<details class="fold" open><summary>Kura settings (to fix)</summary>' in page
-    assert '<p class="cause">timeout</p>' in page
-
-
 def test_u5_no_model_list_when_ollama_is_silent(env, status):
     client, *_ = env
     status.ollama_models = list
     login(client)
-    page = client.get("/admin").text
-    assert '<input id="model" name="model" value="qwen3.5:4b"' in page and "type the name" in page
+    data = client.get(f"{API}/settings").json()
+    assert data["ollama"]["models"] == [] and data["values"]["model"] == "qwen3.5:4b" and data["max_context"] is None
 
 
 def test_u6_context_above_the_model_maximum_is_refused(env, status):
     client, db, *_ = env
     status.max_context = lambda model: 32768 if model == "qwen3.5:4b" else None
-    csrf = login(client)
-    assert "Model maximum: 32 768" in client.get("/admin").text
-    r = client.post("/admin", data=admin_form(client, csrf, num_ctx="65536"))
-    assert r.status_code == 400 and "at most 32768 for qwen3.5:4b" in r.text
+    login(client)
+    assert client.get(f"{API}/settings").json()["max_context"] == 32768
+    assert client.get(f"{API}/settings/max-context?model=qwen3.5:9b").json()["max_context"] is None
+    r = client.put(f"{API}/settings", json=settings_body(client, num_ctx="65536"))
+    assert r.status_code == 400 and "at most 32768 for qwen3.5:4b" in r.json()["message"]
     assert SettingsStore(db).get().num_ctx == 16384
 
 
+# -- Home, front, icons ---------------------------------------------------------------------------
 def test_h1_home_tiles_link_to_their_pages(env):
     client, db, kura, runner = env
     kura.notes = {"a.md": FakeNote("x", "Health", "classifier"), "b.md": FakeNote("docker")}
     runner.classifier.llm.rule = lambda u, n: "Technical"
     runner.run("manual")
     login(client)
-    page = client.get("/").text
-    assert 'href="/review#errors"' in page and 'href="/review"' in page
-    assert "Notes by category in Kura" in page and "Agreement of the passes" in page
-    assert client.get("/review").text.count('id="errors"') == 1
+    data = client.get(f"{API}/home").json()
+    hrefs = {t["label"]: t["href"] for t in data["tiles"]}
+    assert hrefs["Errors"] == "/review#errors" and hrefs["To review"] == "/review"
+    assert data["categories"] and data["agreement"]
+
+
+def test_front_is_served_for_every_page_with_the_theme(env):
+    from classy.web import app as webapp
+
+    if webapp.DIST is None:
+        pytest.skip("front not built (make web)")
+    client, *_ = env
+    for path in ("/", "/review", "/admin", "/login"):
+        r = client.get(path)
+        assert r.status_code == 200 and '<div id="root"></div>' in r.text, path
+    assert '<html lang="en">' in client.get("/").text  # auto: follows the system
+    client.cookies.set("classy_theme", "dark")
+    assert '<html lang="en" data-theme="dark">' in client.get("/").text
+    client.cookies.set("classy_theme", '"><script>')
+    assert "data-theme" not in client.get("/").text
+    asset = re.search(r'src="(/assets/[^"]+\.js)"', client.get("/").text).group(1)
+    r = client.get(asset)
+    assert r.status_code == 200 and "immutable" in r.headers["cache-control"]
+
+
+def test_icons_are_served_without_login(env):
+    client, *_ = env
+    for path, kind in (("/images/favicon.ico", "image/"), ("/images/icon.svg", "image/svg"),
+                       ("/images/apple-touch-icon.png", "image/png")):  # fmt: skip
+        r = client.get(path)
+        assert r.status_code == 200 and r.headers["content-type"].startswith(kind), path
+
+
+def test_openapi_describes_the_api(env):
+    client, *_ = env
+    paths = client.get(f"{API}/openapi.json").json()["paths"]
+    assert {r.path for r in ROUTES if r.path.startswith(API)} - {f"{API}/openapi.json"} <= set(paths)

@@ -11,8 +11,7 @@ dependencies = [
     "fastapi>=0.165.1",
     "httpx>=0.29.0",
     "itsdangerous>=2.2.0",
-    "jinja2>=3.1.6",
-    "python-multipart>=0.0.34",
+    "markupsafe>=3.0.2",
     "uvicorn>=0.55.0",
 ]
 
@@ -31,6 +30,7 @@ packages = ["src/classy"]
 
 [tool.hatch.build.targets.wheel.force-include]
 "images" = "classy/web/images"
+"web/dist" = "classy/web/dist"
 
 [tool.ruff]
 line-length = 120

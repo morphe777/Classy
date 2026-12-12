@@ -131,7 +131,7 @@ input:not([type=checkbox]):not([type=radio]):not([type=hidden]), select, textare
 input[type=date], input[type=datetime-local], input[type=time] { display: block; text-align: left; }
 input::-webkit-date-and-time-value { text-align: left; margin: 0; }
 input::-webkit-datetime-edit { padding: 0; }
-select:not([multiple]) { padding-right: 32px; background-image: url("/static/chevron.svg");
+select:not([multiple]) { padding-right: 32px; background-image: url("./chevron.svg");
   background-repeat: no-repeat; background-position: right 10px center; background-size: 12px 12px; text-overflow: ellipsis; }
 textarea { padding: 8px 10px; line-height: 1.45; resize: vertical; font-family: var(--mono); font-size: var(--fs-sm); }
 select[multiple] { padding: 4px; }
@@ -416,12 +416,13 @@ details.fold[open] > summary { margin-bottom: var(--s-4); }
 .schedules { display: grid; gap: var(--s-2) var(--s-4); grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
 .schedule { display: flex; gap: var(--s-2); align-items: center; }
 .schedule input:not([type=checkbox]) { flex: 1; font-family: var(--mono); }
-.form-grid.settings { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.form-grid.settings { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); align-items: start; }
 .form-grid.settings > .wide { grid-column: 1 / -1; }
-.form-grid > .action { display: flex; align-items: end; margin: 0 0 var(--s-4); }
+.form-grid > .action { display: flex; align-items: end; align-self: stretch; margin: 0 0 var(--s-4); }
 .form-grid > .action button { width: 100%; }
 label.check .tip { top: calc(100% + 2px); }
 .field > .hint { margin: 0; }
+.form-grid .field > label:not(.check) { margin: 0; }
 @media (max-width: 720px) {
   table.cards thead { display: none; }
   table.cards, table.cards tbody, table.cards tr, table.cards td { display: block; }

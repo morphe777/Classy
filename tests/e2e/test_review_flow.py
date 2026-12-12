@@ -96,14 +96,15 @@ def test_review_journey(server, page):
     base, kura, runner = server
     page.set_viewport_size({"width": 1440, "height": 900})
     page.goto(base + "/review")
-    assert page.url.endswith("/login")
+    assert page.locator("h1").inner_text() == "Log in"  # any page asks to log in first
     page.fill("#password", PASSWORD)
     page.click("main button[type=submit]")
     page.wait_for_url(base + "/")  # H1: Home after login
+    page.locator(".kpi").first.wait_for()
     shot(page, "home")
     page.click(".kpi:has-text('To review')")
     page.wait_for_url("**/review")
-    assert page.locator("text=old-doctor.md").count() == 1
+    page.locator("text=old-doctor.md").wait_for()
     assert page.locator("text=Proposal less sensitive than current").count() == 1
     shot(page, "review")
 
@@ -114,7 +115,7 @@ def test_review_journey(server, page):
     assert kura.notes["Archives/Projects/old-doctor.md"].class_source == "human"
 
     page.click("text=Disagreements")
-    assert page.locator("text=team.md").count() == 1
+    page.locator("text=team.md").wait_for()
     shot(page, "disagreements")
 
     page.click("nav >> text=Runs")
@@ -125,10 +126,11 @@ def test_review_journey(server, page):
             break
         time.sleep(0.05)
     page.reload()
-    assert page.locator("td", has_text="manual").count() == 1
+    page.locator("td", has_text="manual").wait_for()
     shot(page, "runs")
 
     page.click("text=Administration")
+    page.locator("#model").wait_for()
     assert page.input_value("#model") == "qwen3.5:4b"
     shot(page, "admin")
 
@@ -137,10 +139,20 @@ def test_review_journey(server, page):
     page.click(".theme-toggle")
     assert page.get_attribute("html", "data-theme") == "dark"
     page.click("nav >> text=Home")
+    page.locator(".kpi").first.wait_for()
     assert page.get_attribute("html", "data-theme") == "dark"
     shot(page, "home-dark")
+    page.reload()  # the server sets the theme from the cookie, before any script
+    assert page.get_attribute("html", "data-theme") == "dark"
     page.click("nav >> text=Administration")
+    page.locator("#model").wait_for()
     shot(page, "admin-dark")
+
+    # The Errors tile and the « i » help
+    page.click("nav >> text=Home")
+    page.click(".kpi:has-text('Errors')")
+    page.wait_for_url("**/review#errors")
+    page.locator("#errors").wait_for()
 
 
 def test_small_screen_has_no_horizontal_overflow(server, page):
@@ -152,6 +164,8 @@ def test_small_screen_has_no_horizontal_overflow(server, page):
     page.wait_for_url(base + "/")
     for name in ("/", "/review", "/admin"):
         page.goto(base + name)
+        page.locator("main h1").wait_for()
+        page.wait_for_load_state("networkidle")
         shot(page, "375" + name.replace("/", "-"))
         assert page.evaluate("document.documentElement.scrollWidth") <= 375, name
 
@@ -175,7 +189,7 @@ def test_first_launch_setup_then_settings(first_launch, page):
     base, app, store = first_launch
     page.set_viewport_size({"width": 1440, "height": 900})
     page.goto(base + "/")
-    assert page.url.endswith("/setup")
+    assert page.locator("h1").inner_text() == "First launch"
     page.fill("#code", app.state.setup_code)
     page.fill("#password", PASSWORD)
     page.fill("#again", PASSWORD)
@@ -186,8 +200,8 @@ def test_first_launch_setup_then_settings(first_launch, page):
     page.fill("#kura_token", "kura_e2e_token")
     page.fill("#model", "qwen3.5:9b")
     page.check("input[name=shuffle_categories]")
+    assert page.locator(".savebar.dirty").count() == 1  # unsaved changes are shown
     page.click(".savebar button:has-text('Save')")
-    page.wait_for_url("**/admin")
     assert page.locator("[role=status]").inner_text().startswith("Settings saved")
     s = store.get()
     assert (s.kura_token, s.model, s.shuffle_categories) == ("kura_e2e_token", "qwen3.5:9b", True)

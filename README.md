@@ -159,11 +159,21 @@ Kura. Il lit chaque note une fois, ce qui compte dans le quota du jeton.
 
 ## Développer
 
+Architecture (D-31), sur le modèle de Memento : **le front ne parle qu'à l'API**.
+
+| Partie | Où | Techno |
+|---|---|---|
+| Back : moteur, planificateur, API JSON `/api/v1` (décrite en OpenAPI : `/api/v1/openapi.json`) | `src/classy` | Python 3.12, FastAPI |
+| Front : les pages | `web/` | React 19, Vite, TanStack Router et Query, CSS de Kura (couleur de Classy) |
+
+Une seule image : le front est construit pendant la création de l'image, puis servi par le même processus.
+
 ```sh
 uv sync
-make check        # ruff + mypy + tests (faux Kura, faux LLM, horloge fixe)
-make e2e          # parcours de revue dans Chromium (Playwright)
-make dev          # serveur local sur le port 4580, réglages dans ./data/dev (Administration)
+make check        # back : ruff + mypy + tests (faux Kura, faux LLM, horloge fixe) ; front : biome + tsc
+make e2e          # parcours dans Chromium (Playwright), front construit d'abord
+make dev          # front construit puis serveur local sur le port 4580, réglages dans ./data/dev
+pnpm -C web dev   # front avec rechargement à chaud sur 4581 (appels /api envoyés au 4580)
 set -a; . ./.env; set +a; uv run pytest -m "kura_live or ollama_live"   # vrais Kura et Ollama, en lecture (.env.example)
 ```
 
