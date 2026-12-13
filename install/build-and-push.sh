@@ -1,20 +1,20 @@
 #!/bin/bash
-# Construit l'image Classy pour le Docker host (linux/arm64) et la pousse sur Docker Hub (morphe777/classy),
-# avec le tag de version et « latest ». Même principe que Kura :
-# uniquement depuis un commit propre portant le tag vVERSION, pour que chaque image corresponde à un commit.
+# Builds the Classy image for the Docker host (linux/arm64) and pushes it to Docker Hub (morphe777/classy),
+# tagged with the version and "latest". Only from a clean commit tagged vVERSION, so that each image matches
+# one commit.
 #
-#   install/build-and-push.sh            # build arm64 + vérifs + push
-#   install/build-and-push.sh --no-push  # build + vérifs seulement
+#   install/build-and-push.sh            # build arm64 + checks + push
+#   install/build-and-push.sh --no-push  # build + checks only
 #
-# Pré-requis sur une machine x86_64 : émulation arm64 (qemu) enregistrée dans binfmt_misc, par ex.
+# On an x86_64 machine: arm64 emulation (qemu) registered in binfmt_misc, e.g.
 #   sudo apt-get install -y qemu-user-static
 set -euo pipefail
 
 DOCKER_USERNAME="morphe777"
 REPO_NAME="classy"
 PLATFORM="linux/arm64"
-# Manifeste linux/arm64 (v8) de l'index python:3.12-slim épinglé dans install/Dockerfile
-# (sha256:5b5fe805…6016), le même que Kura. Le builder « legacy » réutiliserait sinon une variante amd64 déjà présente en local.
+# linux/arm64 (v8) manifest of the python:3.12-slim index pinned in install/Dockerfile (sha256:5b5fe805…6016).
+# Otherwise the legacy builder would reuse an amd64 variant already present locally.
 PYTHON_IMAGE_ARM64="python:3.12-slim@sha256:d85015f061f0c189e6cc615135bf107d344b9eedcfaaf9d13c45aca0377c6a35"
 BUILD_DATE=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
 cd "$(dirname "$0")/.."
@@ -23,24 +23,24 @@ VERSION=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' src/classy/__init__.py)
 IMAGE="$DOCKER_USERNAME/$REPO_NAME"
 echo "🐳 Build & Push Classy v${VERSION} ($PLATFORM)"
 echo "======================================="
-echo "Image : $IMAGE:$VERSION"
+echo "Image: $IMAGE:$VERSION"
 echo ""
 
 if ! docker info &> /dev/null; then
-    echo "❌ Docker non accessible"; exit 1
+    echo "❌ Docker not reachable"; exit 1
 fi
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
-    echo "❌ Modifications non commitées : commiter d'abord"; exit 1
+    echo "❌ Uncommitted changes: commit first"; exit 1
 fi
 if [ "$(git describe --exact-match --tags HEAD 2>/dev/null)" != "v$VERSION" ]; then
-    echo "❌ Le commit courant n'a pas le tag v$VERSION (git tag v$VERSION, après make check)"; exit 1
+    echo "❌ The current commit is not tagged v$VERSION (git tag v$VERSION, after make check)"; exit 1
 fi
 if [ "$(uname -m)" != "aarch64" ] && [ "$(uname -m)" != "arm64" ] && [ ! -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ]; then
-    echo "❌ Pas d'émulation arm64 (qemu-aarch64 absent de binfmt_misc) : sudo apt-get install -y qemu-user-static"
+    echo "❌ No arm64 emulation (qemu-aarch64 missing from binfmt_misc): sudo apt-get install -y qemu-user-static"
     exit 1
 fi
 
-echo "🔨 Build de l'image ($PLATFORM, émulée : plusieurs minutes)..."
+echo "🔨 Building the image ($PLATFORM, emulated: several minutes)..."
 docker build \
     --platform "$PLATFORM" \
     --build-arg PYTHON_IMAGE="$PYTHON_IMAGE_ARM64" \
@@ -52,27 +52,28 @@ docker build \
     -t "$IMAGE:latest" \
     .
 
-echo "🔎 Vérifications..."
+echo "🔎 Checks..."
 ARCH=$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$IMAGE:$VERSION")
-[ "$ARCH" = "$PLATFORM" ] || { echo "❌ Architecture inattendue : $ARCH"; exit 1; }
+[ "$ARCH" = "$PLATFORM" ] || { echo "❌ Unexpected architecture: $ARCH"; exit 1; }
 docker run --rm --platform "$PLATFORM" "$IMAGE:$VERSION" classy --version
 LABEL=$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.version" }}' "$IMAGE:$VERSION")
-[ "$LABEL" = "$VERSION" ] || { echo "❌ Label de version : $LABEL"; exit 1; }
-[ "$(docker run --rm --platform "$PLATFORM" --entrypoint id "$IMAGE:$VERSION" -u)" = "10001" ] || { echo "❌ uid"; exit 1; }
-echo "   $ARCH, uid 10001 : OK"
+[ "$LABEL" = "$VERSION" ] || { echo "❌ Version label: $LABEL"; exit 1; }
+# Dev skill: the app runs as 1000:1000 (the host folder of /data belongs to that user).
+[ "$(docker run --rm --platform "$PLATFORM" --entrypoint id "$IMAGE:$VERSION" -u):$(docker run --rm --platform "$PLATFORM" --entrypoint id "$IMAGE:$VERSION" -g)" = "1000:1000" ] || { echo "❌ uid:gid"; exit 1; }
+echo "   $ARCH, uid:gid 1000:1000: OK"
 
 if [ "${1:-}" = "--no-push" ]; then
-    echo "✅ Image construite (sans push) : $IMAGE:$VERSION"; exit 0
+    echo "✅ Image built (not pushed): $IMAGE:$VERSION"; exit 0
 fi
 
 echo "🔑 Login Docker Hub..."
 docker login
 
-echo "📤 Push vers Docker Hub..."
+echo "📤 Pushing to Docker Hub..."
 docker push "$IMAGE:$VERSION"
 docker push "$IMAGE:latest"
 
 echo ""
-echo "✅ Image disponible :"
+echo "✅ Image available:"
 echo "   $IMAGE:$VERSION"
 echo "   $IMAGE:latest"

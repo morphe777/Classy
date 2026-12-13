@@ -11,10 +11,10 @@ import logging
 import threading
 from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
 
 from croniter import croniter
 
+from classy.config import ZONE
 from classy.db import Database
 from classy.runner import RunBusy, Runner
 
@@ -64,7 +64,6 @@ class Scheduler:
         runner: Runner,
         db: Database,
         crons: Crons,
-        tz: str,
         clock: Callable[[], datetime] | None = None,
         tick_s: float = 30.0,
         ready: Callable[[], bool] = lambda: True,
@@ -72,7 +71,7 @@ class Scheduler:
         self.crons = _valid(crons)
         self.runner = runner
         self.db = db
-        self.zone = ZoneInfo(tz)
+        self.zone = ZONE
         self.clock = clock or (lambda: datetime.now(self.zone))
         self.ready = ready
         self.tick_s = tick_s
@@ -87,12 +86,12 @@ class Scheduler:
         if slot is not None:
             self.db.set_meta(META_DONE, slot.isoformat())
 
-    def reschedule(self, crons: Crons, tz: str) -> None:
+    def reschedule(self, crons: Crons) -> None:
         """D-26, D-28: new schedules from Administration. Their latest slot counts as done."""
         new = _valid(crons)
-        if (new, tz) == (self.crons, self.zone.key):
+        if new == self.crons:
             return
-        self.crons, self.zone = new, ZoneInfo(tz)
+        self.crons = new
         self._mark_latest_done()
         self._last_attempt = None
         log.info("schedule changed")

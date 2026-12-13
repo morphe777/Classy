@@ -1,14 +1,10 @@
 """Help of the « i » buttons in Administration (U3): one text per setting and per group.
 
-Light markup, rendered by `render`: a blank line starts a paragraph, a line starting with "- " is a
-bullet, **bold**, *italic*, `code`. Text is escaped first: no HTML can come through.
+Light markup, rendered by the front: a blank line starts a paragraph, a line starting with "- " is a
+bullet, **bold**, *italic*, `code`. Plain text in the API: no HTML.
 """
 
 from __future__ import annotations
-
-import re
-
-from markupsafe import Markup, escape
 
 HELP: dict[str, str] = {
     # -- groups --------------------------------------------------------------------------------
@@ -26,6 +22,7 @@ Folded once Kura answers; it opens again when Kura is unreachable.""",
 - A *human* classification is **never** changed.""",
     "group:Schedule": """When runs start on their own. Changes apply **at once**.
 
+- Hours are **Paris time** (Europe/Paris), summer time included.
 - A run started by hand (*Run now*) ignores these schedules.
 - A failed scheduled run is retried **every hour** until the next slot.""",
     "group:Alerts": """One Telegram message per run, **only when there is something new**: counts and note paths.
@@ -105,9 +102,6 @@ Never a reason from the LLM nor an excerpt of a note.""",
 - `0 13 * * 1-5` = weekdays at 13:00
 - Empty a line to remove it; the empty line at the end adds one.
 - A slot that passes while no schedule is ticked is **not** run later.""",
-    "tz": """The time zone of the schedules, e.g. `Europe/Paris`.
-
-Days and hours are those of this zone, **never UTC**.""",
     # -- Alerts --------------------------------------------------------------------------------
     "telegram_bot_token": """The token of the **Telegram bot** that sends the alerts (from *@BotFather*).
 
@@ -140,31 +134,7 @@ INTRO: dict[str, str] = {
     "Logs": "Events on the container's output, and to Graylog if set.",
 }
 
-_BOLD = re.compile(r"\*\*([^*]+)\*\*")
-_ITALIC = re.compile(r"\*([^*]+)\*")
 
-
-def inline(text: str) -> str:
-    """`code` first (its content stays as is, e.g. a cron's stars), then **bold** and *italic*."""
-    out = []
-    for i, piece in enumerate(text.split("`")):
-        safe = str(escape(piece))
-        if i % 2:
-            out.append(f"<code>{safe}</code>")
-        else:
-            out.append(_ITALIC.sub(r"<em>\1</em>", _BOLD.sub(r"<strong>\1</strong>", safe)))
-    return "".join(out)
-
-
-def render(key: str) -> Markup:
-    """Paragraphs and bullets as spans (a tooltip lives inside a label: no block elements)."""
-    parts = []
-    for line in HELP[key].strip().splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        if line.startswith("- "):
-            parts.append(f'<span class="li">{inline(line[2:])}</span>')
-        else:
-            parts.append(f'<span class="p">{inline(line)}</span>')
-    return Markup("".join(parts))  # noqa: S704 - every piece was escaped by inline
+def text(key: str) -> str:
+    """The help as written, in light markup; the front renders it."""
+    return HELP[key].strip()

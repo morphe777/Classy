@@ -102,26 +102,26 @@ def test_footer_state_whats_new_and_new_version(server, page, monkeypatch):
     assert page.locator("footer").inner_text().strip() == "Classy"
     page.fill("#password", PASSWORD)
     page.click("main button[type=submit]")
-    foot = page.locator("footer.app-footer")
-    foot.locator(".commit").wait_for()
+    foot = page.locator("footer")
+    foot.get_by_text("dev", exact=True).wait_for()
     text = " ".join(foot.inner_text().split())
     assert text.startswith(f"Classy {__version__} · dev"), text
     assert "Last run today 23:30" in text and "Next run tomorrow 03:00" in text  # 31 Dec 23:30 in Paris
-    assert foot.locator("svg.mark.good").count() == 1 and foot.locator(".alert").count() == 0
+    assert foot.get_by_role("img", name="success").count() == 1 and foot.locator("a").count() == 0
 
-    foot.locator("button.version").click()
-    dialog = page.locator("dialog.whats-new")
+    foot.get_by_role("button", name=__version__).click()
+    dialog = page.get_by_role("dialog")
     dialog.locator("section h3").first.wait_for()
     assert dialog.locator("section h3").first.inner_text().startswith(__version__)
     assert dialog.locator("a", has_text="Full history").count() == 1
     shot(page, "whats-new", full_page=False)
     page.keyboard.press("Escape")
-    assert not dialog.is_visible()
+    dialog.wait_for(state="hidden")  # Escape closes it (after its fade-out)
 
     monkeypatch.setenv("CLASSY_REVISION", "abc1234")  # the server was updated while the tab stayed open
     # Back on the tab, as a browser fires it.
     page.evaluate("document.dispatchEvent(new Event('visibilitychange', {bubbles: true}))")
-    foot.locator("button.pill", has_text="New version: reload").wait_for()
+    foot.get_by_role("button", name="New version: reload").wait_for()
     shot(page, "footer-new-version", full_page=False)
 
 
@@ -133,9 +133,9 @@ def test_review_journey(server, page):
     page.fill("#password", PASSWORD)
     page.click("main button[type=submit]")
     page.wait_for_url(base + "/")  # H1: Home after login
-    page.locator(".kpi").first.wait_for()
+    page.locator("[data-tile]").first.wait_for()
     shot(page, "home")
-    page.click(".kpi:has-text('To review')")
+    page.click("[data-tile='To review']")
     page.wait_for_url("**/review")
     page.locator("text=old-doctor.md").wait_for()
     assert page.locator("text=Proposal less sensitive than current").count() == 1
@@ -168,22 +168,24 @@ def test_review_journey(server, page):
     shot(page, "admin")
 
     # U1: auto → light → dark, kept from page to page
-    page.click(".theme-toggle")
-    page.click(".theme-toggle")
-    assert page.get_attribute("html", "data-theme") == "dark"
+    dark = "document.documentElement.classList.contains('dark')"
+    toggle = page.locator("button[aria-label^='Theme']")
+    toggle.click()
+    toggle.click()
+    assert page.evaluate(dark)
     page.click("nav >> text=Home")
-    page.locator(".kpi").first.wait_for()
-    assert page.get_attribute("html", "data-theme") == "dark"
+    page.locator("[data-tile]").first.wait_for()
+    assert page.evaluate(dark)
     shot(page, "home-dark")
-    page.reload()  # the server sets the theme from the cookie, before any script
-    assert page.get_attribute("html", "data-theme") == "dark"
+    page.reload()  # D-33: theme.js applies it before the first paint
+    assert page.evaluate(dark)
     page.click("nav >> text=Administration")
     page.locator("#model").wait_for()
     shot(page, "admin-dark")
 
     # The Errors tile and the « i » help
     page.click("nav >> text=Home")
-    page.click(".kpi:has-text('Errors')")
+    page.click("[data-tile='Errors']")
     page.wait_for_url("**/review#errors")
     page.locator("#errors").wait_for()
 
@@ -229,25 +231,25 @@ def test_first_launch_setup_then_settings(first_launch, page):
     shot(page, "setup")
     page.click("main button[type=submit]")
     page.wait_for_url("**/admin")
-    alert = page.locator("footer.app-footer a.alert")  # an abnormal state links to the page that explains it
-    assert alert.inner_text() == "Not configured" and alert.get_attribute("href") == "/admin"
+    alert = page.locator("footer a", has_text="Not configured")  # an abnormal state links to the page explaining it
+    assert alert.get_attribute("href") == "/admin"
     page.fill("#kura_url", "https://kura.test/mcp")
     page.fill("#kura_token", "kura_e2e_token")
     page.fill("#model", "qwen3.5:9b")
-    page.check("input[name=shuffle_categories]")
+    page.get_by_role("checkbox", name="Shuffle categories").click()
     # Schedules read back in plain English; a typo is flagged before saving.
-    rows = page.locator("table.schedules tbody tr")
-    assert "At 03:00" in rows.nth(0).locator(".meaning").inner_text()
+    rows = page.locator("table[data-schedules] tbody tr")
+    assert "At 03:00" in rows.nth(0).locator("[data-meaning]").inner_text()
     page.fill("[aria-label='New cron']", "*/30 * * * *")
-    assert rows.nth(1).locator(".meaning").inner_text() == "Every 30 minutes, every hour, every day"
+    assert rows.nth(1).locator("[data-meaning]").inner_text() == "Every 30 minutes, every hour, every day"
     page.fill("[aria-label='New cron']", "0 25 * * *")
-    assert rows.nth(2).locator(".meaning").inner_text() == "Not a valid cron"
-    rows.nth(2).locator(".cron input").fill("")  # an emptied line is dropped
+    assert rows.nth(2).locator("[data-meaning]").inner_text() == "Not a valid cron"
+    rows.nth(2).locator("input[aria-label='Cron']").fill("")  # an emptied line is dropped
     assert rows.count() == 3
     # The save bar comes last, after the categories card.
-    assert page.evaluate("document.querySelector('#s-categories').nextElementSibling.classList.contains('savebar')")
-    assert page.locator(".savebar.dirty").count() == 1  # unsaved changes are shown
-    page.click(".savebar button:has-text('Save')")
+    assert page.evaluate("document.querySelector('#s-categories').nextElementSibling.hasAttribute('data-savebar')")
+    assert page.locator("[data-savebar][data-dirty]").count() == 1  # unsaved changes are shown
+    page.click("[data-savebar] button:has-text('Save')")
     assert page.locator("[role=status]").inner_text().startswith("Settings saved")
     s = store.get()
     assert (s.kura_token, s.model, s.shuffle_categories) == ("kura_e2e_token", "qwen3.5:9b", True)
@@ -256,7 +258,13 @@ def test_first_launch_setup_then_settings(first_launch, page):
     shot(page, "admin-settings")
     page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
     shot(page, "admin-bottom", full_page=False)  # sticky save bar, as seen at the end of the page
-    page.hover("table.schedules >> xpath=.. >> .info")
+    # The « i » help opens on hover, formatted from the API's light markup (D-33).
+    page.locator("table[data-schedules]").locator("xpath=../..").get_by_role("button", name="Help").hover()
+    tip = page.locator("[data-slot=popover-content]")
+    tip.locator("code", has_text="0 3 * * *").wait_for()
+    assert tip.locator("strong", has_text="10").count() == 1
     shot(page, "admin-schedule-help", full_page=False)
+    page.mouse.move(0, 0)
+    tip.wait_for(state="hidden")
     page.set_viewport_size({"width": 375, "height": 800})
     assert page.evaluate("document.documentElement.scrollWidth") <= 375

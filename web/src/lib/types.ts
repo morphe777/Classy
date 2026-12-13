@@ -23,7 +23,7 @@ export interface About {
 }
 
 export interface Changelog {
-  versions: { version: string; date: string | null; html: string }[];
+  versions: { version: string; date: string | null; text: string }[];
   history_url: string | null;
 }
 

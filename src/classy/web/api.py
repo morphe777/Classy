@@ -233,7 +233,7 @@ def build_router(
     @r.get("/changelog")
     def whats_new() -> dict[str, Any]:
         return {
-            "versions": [{"version": v.version, "date": v.date, "html": str(v.html)} for v in changelog.read()],
+            "versions": [{"version": v.version, "date": v.date, "text": v.text} for v in changelog.read()],
             "history_url": changelog.history_url(),
         }
 
@@ -318,13 +318,11 @@ def build_router(
                     "group": f.group,
                     "kind": f.kind,
                     "choices": list(f.choices),
-                    "help": str(helptext.render(f.name)),
+                    "help": helptext.text(f.name),
                 }
                 for f in FIELDS
             ],
-            "groups": [
-                {"name": g, "intro": helptext.INTRO[g], "help": str(helptext.render(f"group:{g}"))} for g in GROUPS
-            ],
+            "groups": [{"name": g, "intro": helptext.INTRO[g], "help": helptext.text(f"group:{g}")} for g in GROUPS],
             "max_schedules": MAX_SCHEDULES,
             "configured": s.configured,
             "kura": {"version": kura[0], "cause": kura[1]},

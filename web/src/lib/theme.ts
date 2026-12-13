@@ -1,25 +1,26 @@
-// Theme: auto → light → dark. Kept in a cookie that carries nothing sensitive; the server reads it to set
-// data-theme on <html> before any script runs (no flash), like Kura.
+// Theme: auto → light → dark, kept in localStorage (no data sent anywhere). public/theme.js applies it before the
+// first paint; this module changes it and follows the system while in automatic mode.
 export type Theme = 'auto' | 'light' | 'dark';
+const KEY = 'classy-theme';
 const NEXT: Record<Theme, Theme> = { auto: 'light', light: 'dark', dark: 'auto' };
-export const GLYPH: Record<Theme, [string, string]> = {
-  auto: ['◐', 'automatic'],
-  light: ['☀', 'light'],
-  dark: ['☾', 'dark'],
-};
+export const LABEL: Record<Theme, string> = { auto: 'automatic', light: 'light', dark: 'dark' };
+const system = window.matchMedia('(prefers-color-scheme: dark)');
 
 export function currentTheme(): Theme {
-  const t = document.documentElement.getAttribute('data-theme');
+  const t = localStorage.getItem(KEY);
   return t === 'light' || t === 'dark' ? t : 'auto';
+}
+
+function apply(t: Theme) {
+  document.documentElement.classList.toggle('dark', t === 'dark' || (t === 'auto' && system.matches));
 }
 
 export function nextTheme(): Theme {
   const next = NEXT[currentTheme()];
-  const root = document.documentElement;
-  if (next === 'auto') root.removeAttribute('data-theme');
-  else root.setAttribute('data-theme', next);
-  const secure = location.protocol === 'https:' ? '; Secure' : '';
-  // biome-ignore lint/suspicious/noDocumentCookie: a plain preference cookie, read by the server
-  document.cookie = `classy_theme=${next}; Path=/; Max-Age=31536000; SameSite=Strict${secure}`;
+  if (next === 'auto') localStorage.removeItem(KEY);
+  else localStorage.setItem(KEY, next);
+  apply(next);
   return next;
 }
+
+system.addEventListener('change', () => apply(currentTheme()));

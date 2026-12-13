@@ -1,6 +1,7 @@
-"""What's new: the CHANGELOG shipped with the app, cut into versions (skill: footer, clickable version).
+"""What's new: the CHANGELOG shipped with the app, cut into versions (dev skill: footer, clickable version).
 
-Read from the package (image) or the repository (dev); never from Git at runtime.
+Read from the package (image) or the repository (dev); never from Git at runtime. The text keeps its light
+markup; the front renders it.
 """
 
 from __future__ import annotations
@@ -9,10 +10,6 @@ import re
 from dataclasses import dataclass
 from importlib import metadata
 from pathlib import Path
-
-from markupsafe import Markup
-
-from classy.web.help import inline
 
 HERE = Path(__file__).resolve().parent
 SOURCES = (HERE / "CHANGELOG.md", HERE.parents[2] / "CHANGELOG.md")  # packaged, then repository
@@ -23,18 +20,18 @@ _HEAD = re.compile(r"^## \[(?P<version>[^\]]+)\](?: - (?P<date>\d{4}-\d{2}-\d{2}
 class Version:
     version: str
     date: str | None
-    html: Markup
+    text: str
 
 
 def parse(text: str, limit: int) -> list[Version]:
-    """The latest `limit` released versions; "Unreleased" is left out. Headings, bullets, paragraphs."""
+    """The latest `limit` released versions, newest first; "Unreleased" is left out."""
     out: list[Version] = []
     head: re.Match[str] | None = None
     body: list[str] = []
 
     def close() -> None:
         if head and head["version"].lower() != "unreleased":
-            out.append(Version(head["version"], head["date"], _render(body)))
+            out.append(Version(head["version"], head["date"], "\n".join(body).strip()))
 
     for line in text.splitlines():
         m = _HEAD.match(line)
@@ -45,29 +42,6 @@ def parse(text: str, limit: int) -> list[Version]:
             body.append(line)
     close()
     return out[:limit]
-
-
-def _render(lines: list[str]) -> Markup:
-    parts: list[str] = []
-    in_list = False
-    for raw in lines:
-        line = raw.strip()
-        if line.startswith("- "):
-            if not in_list:
-                parts.append("<ul>")
-                in_list = True
-            parts.append(f"<li>{inline(line[2:])}</li>")
-            continue
-        if in_list:
-            parts.append("</ul>")
-            in_list = False
-        if line.startswith("### "):
-            parts.append(f"<h4>{inline(line[4:])}</h4>")
-        elif line:
-            parts.append(f"<p>{inline(line)}</p>")
-    if in_list:
-        parts.append("</ul>")
-    return Markup("".join(parts))  # noqa: S704 - every piece was escaped by inline
 
 
 def read(limit: int = 5) -> list[Version]:

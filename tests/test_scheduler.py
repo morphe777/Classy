@@ -66,14 +66,14 @@ def test_D16_due_logic():
 
 def test_D16_fresh_install_does_not_catch_up(env):
     db, llm, alerts, clock, runner = env
-    s = Scheduler(runner, db, "0 3 * * *", "Europe/Paris", clock=clock)
+    s = Scheduler(runner, db, "0 3 * * *", clock=clock)
     assert s.tick() is None and llm.calls == 0
     assert db.get_meta(META_DONE) == at(2026, 12, 31, 3, 0).isoformat()
 
 
 def test_D16_runs_at_slot_then_not_again(env):
     db, llm, alerts, clock, runner = env
-    s = Scheduler(runner, db, "0 3 * * *", "Europe/Paris", clock=clock)
+    s = Scheduler(runner, db, "0 3 * * *", clock=clock)
     clock.t = at(2027, 1, 1, 3, 0, 20)
     assert s.tick() == "success"
     clock.t = at(2027, 1, 1, 3, 1)
@@ -83,13 +83,13 @@ def test_D16_runs_at_slot_then_not_again(env):
 def test_D16_missed_slot_caught_up_at_start(env):
     db, llm, alerts, clock, runner = env
     db.set_meta(META_DONE, at(2026, 12, 29, 3, 0).isoformat())  # service was down on the 30th and 31st
-    s = Scheduler(runner, db, "0 3 * * *", "Europe/Paris", clock=clock)
+    s = Scheduler(runner, db, "0 3 * * *", clock=clock)
     assert s.tick() == "success" and db.get_meta(META_DONE) == at(2026, 12, 31, 3, 0).isoformat()
 
 
 def test_D16_failure_retried_hourly_and_alerted_once(env):
     db, llm, alerts, clock, runner = env
-    s = Scheduler(runner, db, "0 3 * * *", "Europe/Paris", clock=clock)
+    s = Scheduler(runner, db, "0 3 * * *", clock=clock)
     llm.unavailable = True
     clock.t = at(2027, 1, 1, 3, 0, 10)
     assert s.tick() == "incomplete" and len(alerts.messages) == 1
@@ -105,16 +105,16 @@ def test_D16_failure_retried_hourly_and_alerted_once(env):
 def test_invalid_cron_refused(env):
     db, llm, alerts, clock, runner = env
     with pytest.raises(ValueError):
-        Scheduler(runner, db, "every night", "Europe/Paris", clock=clock)
+        Scheduler(runner, db, "every night", clock=clock)
 
 
 # -- D-26: schedule changed in Administration, not configured ----------------------------------
 def test_d26_new_schedule_does_not_catch_up_the_slot_it_creates(env):
     db, llm, _, clock, runner = env
     clock.t = at(2026, 12, 31, 12, 0)
-    s = Scheduler(runner, db, "0 3 * * *", "Europe/Paris", clock=clock)
+    s = Scheduler(runner, db, "0 3 * * *", clock=clock)
     assert s.tick() is None  # 03:00 done (fresh install)
-    s.reschedule("0 11 * * *", "Europe/Paris")  # 11:00 already passed today
+    s.reschedule("0 11 * * *")  # 11:00 already passed today
     assert s.tick() is None and llm.calls == 0
     assert s.next_run() == at(2027, 1, 1, 11, 0)
     clock.t = at(2027, 1, 1, 11, 0, 30)
@@ -125,7 +125,7 @@ def test_d26_slot_passed_while_not_configured_is_skipped(env):
     db, llm, _, clock, runner = env
     ready = {"v": False}
     clock.t = at(2026, 12, 31, 2, 0)
-    s = Scheduler(runner, db, "0 3 * * *", "Europe/Paris", clock=clock, ready=lambda: ready["v"])
+    s = Scheduler(runner, db, "0 3 * * *", clock=clock, ready=lambda: ready["v"])
     clock.t = at(2026, 12, 31, 3, 0, 30)
     assert s.tick() is None and llm.calls == 0
     ready["v"] = True  # configured at 10:00: the 03:00 slot is not run late
@@ -139,7 +139,7 @@ def test_d26_slot_passed_while_not_configured_is_skipped(env):
 def test_d28_latest_slot_of_the_enabled_crons_runs(env):
     db, llm, _, clock, runner = env
     clock.t = at(2026, 12, 31, 1, 0)
-    s = Scheduler(runner, db, ["0 3 * * *", "0 13 * * *"], "Europe/Paris", clock=clock)
+    s = Scheduler(runner, db, ["0 3 * * *", "0 13 * * *"], clock=clock)
     assert s.next_run() == at(2026, 12, 31, 3, 0)
     clock.t = at(2026, 12, 31, 3, 0, 30)
     assert s.tick() == "success"
@@ -152,8 +152,8 @@ def test_d28_latest_slot_of_the_enabled_crons_runs(env):
 def test_d28_no_enabled_schedule_means_no_scheduled_run(env):
     db, llm, _, clock, runner = env
     clock.t = at(2026, 12, 31, 1, 0)
-    s = Scheduler(runner, db, [], "Europe/Paris", clock=clock)
+    s = Scheduler(runner, db, [], clock=clock)
     clock.t = at(2026, 12, 31, 3, 0, 30)
     assert s.tick() is None and s.next_run() is None and llm.calls == 0
-    s.reschedule(["0 3 * * *"], "Europe/Paris")  # enabled at 03:00:30: today's 03:00 is not run late
+    s.reschedule(["0 3 * * *"])  # enabled at 03:00:30: today's 03:00 is not run late
     assert s.tick() is None and llm.calls == 0

@@ -1,180 +1,183 @@
 # Classy
 
-Classy pose la catégorie de sensibilité des notes d'un vault Obsidian servi par
-Kura, avec un LLM **100 % local** (Ollama). Il lit les notes
-et écrit le classement **uniquement par les outils MCP de Kura**. Le contenu des notes ne va nulle part
-ailleurs qu'à Ollama, et n'apparaît jamais dans les logs ni dans les alertes.
+Classy sets the sensitivity category of the notes of an Obsidian vault served by Kura, with a
+**100 % local** LLM (Ollama). It reads the notes and writes their category **only through Kura's MCP
+tools**. Note contents go nowhere but Ollama, and never appear in the logs or in the alerts.
 
-## Fonctionnement
+## How it works
 
-À chaque run (planifié la nuit, ou bouton *Run now* / *Reclassify all*), un seul à la fois :
+At each run (scheduled at night, or the *Run now* / *Reclassify all* buttons), one at a time:
 
-1. **Index** : catégories (`list_categories`) et index complet des notes (`list_notes_index`).
-2. **Comparaison** avec la base locale. On classe une note nouvelle, modifiée (hash), non classée,
-   d'une catégorie remplacée, ou en erreur au run précédent. Même hash sous un autre chemin = renommage,
-   sans appel au LLM. Une note disparue est purgée de la base.
-3. **Classement**, note par note : N passages (3 par défaut) avec le même prompt (consignes, catégories
-   dans l'ordre du catalogue, puis la note), que le cache de préfixe d'Ollama sert sans le relire ; seul le
-   tirage varie. Vote : confiance = part des passages d'accord. Note trop longue : découpée, niveau le plus
-   élevé gardé.
-4. **Décision** :
+1. **Index**: categories (`list_categories`) and the full index of notes (`list_notes_index`).
+2. **Comparison** with the local database. A note is classified when it is new, changed (hash),
+   unclassified, in a replaced category, or in error at the previous run. Same hash under another path =
+   rename, without calling the LLM. A note that is gone is purged from the database.
+3. **Classification**, note by note: N passes (3 by default) with the same prompt (instructions,
+   categories in catalogue order, then the note), which Ollama's prefix cache serves without reading it
+   again; only the sampling varies. Vote: confidence = share of passes that agree. A note too long is
+   split, and the highest level is kept.
+4. **Decision**:
 
-| Situation | Classy écrit ? | Statut |
+| Situation | Does Classy write? | Status |
 |---|---|---|
-| Classement humain | jamais | désaccord si la proposition diffère |
-| Pas de catégorie | la proposition si confiance ≥ seuil, sinon la catégorie de repli | revue si repli |
-| Proposition plus sensible | oui, toujours | revue si confiance basse |
-| Même niveau, autre catégorie | si confiance ≥ seuil | revue sinon |
-| Proposition moins sensible | jamais | revue |
-| Contenu mixte | inchangé | revue (« à découper ») |
+| Human classification | never | disagreement if the proposal differs |
+| No category | the proposal if confidence ≥ threshold, else the fallback category | review if fallback |
+| More sensitive proposal | yes, always | review if confidence is low |
+| Same level, other category | if confidence ≥ threshold | review otherwise |
+| Less sensitive proposal | never | review |
+| Mixed content | unchanged | review ("to split") |
 
-5. **Résumé** et **alerte Telegram** s'il y a du nouveau (chemins et compteurs seulement).
+5. **Summary** and **Telegram alert** when there is something new (paths and counts only).
 
-La reprise après une coupure est implicite : chaque note est enregistrée dès qu'elle est traitée, le run
-suivant ne refait que le reste. Une note pour laquelle Ollama dépasse le délai passe en erreur et le run
-continue ; les notes en erreur sont retentées en dernier au run suivant. Ollama arrêté : le run s'arrête en
-`incomplete` et reprend au suivant. Les règles et leurs raisons sont dans `docs/DECISIONS.md`.
+Resuming after a stop is implicit: each note is saved as soon as it is processed, and the next run only
+does the rest. A note for which Ollama times out goes to error and the run goes on; notes in error are
+retried last at the next run. Ollama stopped: the run ends `incomplete` and resumes at the next one.
 
 ## Interface
 
-- **Accueil** : notes, à revoir, désaccords, erreurs (lien vers la liste à corriger), vitesse (s/note, notes/heure), dernier et prochain run ; graphiques des catégories, de l'accord des passages, de la vitesse et du volume des derniers runs.
+- **Home**: notes, to review, disagreements, errors (link to the list to fix), speed (s/note,
+  notes/hour), last and next run; charts of categories, pass agreement, speed and volume of recent runs.
 - **Review**, **Disagreements**, **Runs**, **Administration**.
-- Thème automatique, clair ou sombre : bouton en haut à droite.
+- Automatic, light or dark theme: button at the top right.
+- Footer: version (click: what's new), commit, last and next run.
 
-## Prérequis côté Kura
+All days and hours are **Paris time** (Europe/Paris).
 
-- Kura **0.6.1** ou plus (outils `list_notes_index` et `set_classification` ; la 0.6.0 laisse l'empreinte vide dans l'index après la migration, contournement : `kura index rebuild`).
-- Un jeton dédié à Classy, avec un rôle qui n'a que la capacité **Classement**. Kura lui donne la lecture
-  de toutes les catégories et de « Non classée », rien d'autre (Kura refuse un rôle ou un jeton mixte).
-- Quotas du jeton : un run coûte environ 1 lecture + au plus 1 écriture par note à classer, plus
-  l'index. Avec 2 000 requêtes par jour, un *Reclassify all* d'un gros vault s'arrête en
-  `incomplete` et se termine aux runs suivants. Pour aller plus vite, relever le quota du jeton.
+## Kura requirements
 
-## Installer Ollama en natif sur le Docker host
+- Kura **0.6.1** or later (tools `list_notes_index` and `set_classification`; 0.6.0 leaves the hash
+  empty in the index after its migration, workaround: `kura index rebuild`).
+- A token for Classy only, with a role that only has the **Classification** capability. Kura gives it
+  read access to every category and to "Unclassified", nothing else (Kura refuses a mixed role or token).
+- Token quotas: a run costs about 1 read + at most 1 write per note to classify, plus the index. With
+  2,000 requests a day, a *Reclassify all* of a large vault ends `incomplete` and finishes over the next
+  runs. To go faster, raise the token's quota.
 
-Ollama tourne **hors Docker** : Docker Desktop pour Mac n'a pas accès au GPU (Metal).
+## Install Ollama natively (macOS)
 
-1. **Installer** : `brew install ollama`
-   ([formule Homebrew](https://formulae.brew.sh/formula/ollama)).
-2. **Service au démarrage, avec ses réglages** : copier `install/ollama/local.ollama.plist` dans
-   `~/Library/LaunchAgents/`, puis :
+Ollama runs **outside Docker**: Docker Desktop for Mac has no GPU (Metal) access.
+
+1. **Install**: `brew install ollama` ([Homebrew formula](https://formulae.brew.sh/formula/ollama)).
+2. **Service at login, with its settings**: copy `install/ollama/local.ollama.plist` into
+   `~/Library/LaunchAgents/`, then:
    ```sh
    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.ollama.plist
    curl -s http://127.0.0.1:11434/api/version
    ```
-   Le fichier fixe `OLLAMA_NUM_PARALLEL=1` (une requête à la fois),
-   `OLLAMA_MAX_LOADED_MODELS=1` et `OLLAMA_KEEP_ALIVE`.
-   - Variables documentées dans la [FAQ Ollama](https://docs.ollama.com/faq).
-   - `launchctl setenv` (méthode de la FAQ pour l'app) ne survit pas à un redémarrage ; le
-     LaunchAgent, si.
-   - Ne pas lancer en plus l'app Ollama ni `brew services start ollama` : ils prendraient le même port.
-   - Un LaunchAgent démarre à l'ouverture de session. Docker Desktop en a déjà besoin : garder
-     l'ouverture de session automatique.
-3. **Télécharger les modèles** :
+   The file sets `OLLAMA_NUM_PARALLEL=1` (one request at a time), `OLLAMA_MAX_LOADED_MODELS=1` and
+   `OLLAMA_KEEP_ALIVE`.
+   - Variables documented in the [Ollama FAQ](https://docs.ollama.com/faq).
+   - `launchctl setenv` (the FAQ's method for the app) does not survive a restart; the LaunchAgent does.
+   - Do not also start the Ollama app or `brew services start ollama`: they would take the same port.
+   - A LaunchAgent starts at login. Docker Desktop needs it too: keep automatic login.
+3. **Download the models**:
    ```sh
    ollama pull qwen3.5:4b
-   ollama pull qwen3.5:9b   # optionnel, pour comparer avec l'outil d'évaluation
+   ollama pull qwen3.5:9b   # optional, to compare with the evaluation tool
    ```
-   Tailles indiquées par la [bibliothèque Ollama](https://ollama.com/library/qwen3.5/tags) :
-   ~3,3-4 Go (4b) et ~6,6-7,6 Go (9b).
-4. **Vérifier depuis un conteneur** que l'hôte est joignable :
+   Sizes given by the [Ollama library](https://ollama.com/library/qwen3.5/tags): ~3.3-4 GB (4b) and
+   ~6.6-7.6 GB (9b).
+4. **Check from a container** that the host is reachable:
    ```sh
    docker run --rm curlimages/curl -s http://host.docker.internal:11434/api/version
    ```
-   - En cas d'échec : passer `OLLAMA_HOST` à `0.0.0.0:11434` dans le plist, puis recharger le service
-     (`launchctl bootout gui/$(id -u)/local.ollama`, puis `launchctl bootstrap` comme au point 2).
-   - **Filtrer alors le port 11434 avec pf** : Ollama n'a aucune authentification.
+   - On failure: set `OLLAMA_HOST` to `0.0.0.0:11434` in the plist, then reload the service
+     (`launchctl bootout gui/$(id -u)/local.ollama`, then `launchctl bootstrap` as in step 2).
+   - **Then filter port 11434 with pf**: Ollama has no authentication.
 
-**Mémoire (16 Go partagés)** :
-- Classy fixe `num_ctx` à chaque appel (16 384 par défaut) et `keep_alive` (10 min) : le modèle se
-  décharge peu après le run de nuit.
-- Le 9b tient, mais laisse moins de marge aux autres conteneurs pendant le run.
+**Memory**: Classy sets `num_ctx` at each call (16,384 by default) and `keep_alive` (10 min): the model
+is unloaded soon after the nightly run. A larger model leaves less room to the other containers during
+the run.
 
 ## Configuration
 
-**Tout se règle dans Classy › Administration** (D-26). Les réglages sont stockés dans la base (volume
-`/data`) et s'appliquent au run suivant ; la planification et les logs, tout de suite.
+**Everything is set in Classy › Administration.** Settings are stored in the database (in `/data`) and
+apply at the next run; schedules and logs, at once.
 
-| Groupe | Réglages |
+| Group | Settings |
 |---|---|
-| Kura | URL MCP, jeton de Classy (**secret** : jamais réaffiché), CA privée (PEM collé) |
-| Ollama | URL (`http://host.docker.internal:11434` par défaut), modèle (liste lue en direct dans Ollama, avec taille et quantification), passages (3), température (0.2), `num_ctx` (16 384, plafonné au maximum du modèle), `keep_alive` (10m), délai par appel, mélange des catégories |
-| Classement | seuil de confiance (0.66 = 2 passages sur 3), catégorie de repli (la plus sensible par défaut) |
-| Planification | jusqu'à 10 crons, chacun avec sa case « actif » (`0 3 * * *` par défaut), fuseau horaire (`Europe/Paris`) |
-| Alertes | Telegram : jeton du bot (**secret**) et chat id, bouton « Send a test alert » (teste les valeurs affichées, sans enregistrer) ; URL publique de Classy |
-| Logs | Graylog (GELF UDP, hôte et port), niveau |
+| Kura | MCP URL, Classy's token (**secret**: never shown again), private CA (pasted PEM) |
+| Ollama | URL (`http://host.docker.internal:11434` by default), model (list read live from Ollama, with size and quantization), passes (3), temperature (0.2), `num_ctx` (16,384, capped at the model's maximum), `keep_alive` (10m), timeout per call, category shuffle |
+| Classification | confidence threshold (0.66 = 2 passes out of 3), fallback category (the most sensitive by default) |
+| Schedule | up to 10 crons, each with its "on" box (`0 3 * * *` by default), in Paris time |
+| Alerts | Telegram: bot token (**secret**) and chat id, "Send a test alert" button (tests the values shown, without saving); Classy's public URL |
+| Logs | Graylog (GELF UDP, host and port), level |
 
-Chaque réglage a son aide (bouton « i »). Les blocs se replient ; Kura l'est dès qu'il répond.
+Each setting has its help ("i" button). Sections fold; Kura's is folded once it answers.
 
-Chaque run garde les réglages qui l'ont produit (modèle, passages…), visibles dans *Runs*.
-Tant que Kura n'est pas réglé, aucun run ne part et l'interface ouvre Administration.
+Each run keeps the settings that produced it (model, passes…), shown in *Runs*. Until Kura is set, no run
+starts and the interface opens Administration.
 
-Seules variables d'environnement, lues au démarrage : `CLASSY_DATA_DIR` (`/data`), `CLASSY_HOST`,
-`CLASSY_PORT` (`8080`), `CLASSY_SECURE_COOKIES` (`true`, `false` seulement pour `make dev`). Leurs valeurs par défaut conviennent au conteneur.
+Only environment variables, read at startup: `CLASSY_DATA_DIR` (`/data`), `CLASSY_HOST`, `CLASSY_PORT`
+(`8080`), `CLASSY_SECURE_COOKIES` (`true`; `false` only for `make dev`). Their defaults suit the container.
 
-## Déployer
+## Deploy
 
-- **Image** : `morphe777/classy:latest` (Docker Hub, arm64), aussi taguée par version pour revenir en arrière.
-- **Stack** : exemple dans `install/docker-compose.yml`, variables dans `install/stack.env.example`
-  (`CLASSY_BIND_IP`, `CLASSY_CONFIG_DIR`).
+- **Image**: `morphe777/classy:latest` (Docker Hub, arm64), also tagged by version to roll back.
+- **Stack**: example in `install/docker-compose.yml`, variable in `install/stack.env.example`
+  (`CLASSY_BIND_IP`).
+- **Data**: everything Classy keeps is in `/data`, mounted from a host folder (`./data`). The container
+  runs as `1000:1000`: the folder must belong to that user. Otherwise Classy stops at startup and says so
+  in its logs.
 
-1. Créer la stack dans Docker (dépôt « stacks ») avec ces deux variables.
-2. **Mot de passe, au premier lancement** (D-27) : Docker › *Containers › classy › Logs*, copier le
-   code de la ligne `first launch` (`setup_code`), ouvrir Classy, saisir le code et le mot de passe.
-   Le code ne sert qu'une fois ; il change à chaque redémarrage tant qu'aucun mot de passe n'existe.
-3. **Administration** : URL et jeton de Kura, CA privée, puis vérifier « reachable » pour Kura et Ollama.
-4. **the reverse proxy** : proxy host vers `CLASSY_BIND_IP:4580`, en HTTPS. Le cookie de session
-   exige HTTPS.
+1. Create the folder: `mkdir -p data && sudo chown 1000:1000 data`, then start the stack with its variable.
+2. **Password, at first launch**: in the container logs, copy the code of the `first launch` line
+   (`setup_code`), open Classy, enter the code and the password. The code works once; it changes at each
+   restart as long as no password exists.
+3. **Administration**: Kura's URL and token, private CA, then check "reachable" for Kura and Ollama.
+4. **Reverse proxy**: proxy host to `CLASSY_BIND_IP:4580`, in HTTPS. The session cookie requires HTTPS.
 
-**Commandes utiles dans le conteneur** :
-- `classy run` : un run tout de suite, au premier plan.
-- `classy run --all` : reclasser tout.
-- `classy set-password` : remplacer un mot de passe oublié.
+**Update**: `docker compose pull && docker compose up -d`.
 
-## Outil d'évaluation
+**Useful commands in the container**:
+- `classy run`: one run now, in the foreground.
+- `classy run --all`: reclassify everything.
+- `classy set-password`: replace a forgotten password.
 
-Il compare des modèles sur un fichier de référence que vous remplissez à la main. Il n'écrit rien dans
-Kura. Il lit chaque note une fois, ce qui compte dans le quota du jeton.
+## Evaluation tool
 
-1. **Fichier CSV** `path,category`, une note par ligne. Les lignes en `#` sont ignorées. Exemple :
+It compares models on a reference file you fill in by hand. It writes nothing to Kura. It reads each note
+once, which counts in the token's quota.
+
+1. **CSV file** `path,category`, one note per line. Lines starting with `#` are ignored. Example:
    ```csv
    path,category
-   Notes/Bilan sanguin.md,Health
+   Notes/Blood test.md,Health
    Notes/Docker.md,Technical
    ```
-   Le placer dans le dossier de config (monté en `/config`).
-2. **Lancer**, dans la console du conteneur :
+   Put it in the data folder (mounted on `/data`).
+2. **Run**, in the container console:
    ```sh
-   classy eval --ref /config/ref.csv --models qwen3.5:4b,qwen3.5:9b --json /data/eval.json
+   classy eval --ref /data/ref.csv --models qwen3.5:4b,qwen3.5:9b --json /data/eval.json
    ```
-3. **Lire la sortie**, par modèle :
-   - précision ;
-   - matrice de confusion (attendu × proposé) ;
-   - temps moyen par note ;
-   - précision par niveau d'accord des passages (le vote est-il informatif ?) et part du prompt lue en cache ;
-   - surtout **UNDER-classified** : le nombre de notes classées **moins sensibles** que l'attendu, et
-     leurs chemins. C'est l'erreur qui expose une note : c'est la métrique qui compte.
+3. **Read the output**, per model:
+   - accuracy;
+   - confusion matrix (expected × proposed);
+   - mean time per note;
+   - accuracy per level of pass agreement (is the vote informative?) and share of the prompt read from cache;
+   - above all **UNDER-classified**: the number of notes classified **less sensitive** than expected, and
+     their paths. That is the error that exposes a note: the metric that matters.
 
-   Le résumé final trie les modèles par ce nombre.
+   The final summary sorts the models by that number.
 
-## Développer
+## Develop
 
-Architecture (D-31), sur le modèle de Memento : **le front ne parle qu'à l'API**.
+**The front only talks to the API.**
 
-| Partie | Où | Techno |
+| Part | Where | Stack |
 |---|---|---|
-| Back : moteur, planificateur, API JSON `/api/v1` (décrite en OpenAPI : `/api/v1/openapi.json`, après connexion) | `src/classy` | Python 3.12, FastAPI |
-| Front : les pages | `web/` | React 19, Vite, TanStack Router et Query, CSS de Kura (couleur de Classy) |
+| Back: engine, scheduler, JSON API `/api/v1` (described in OpenAPI: `/api/v1/openapi.json`, after login) | `src/classy` | Python 3.12, FastAPI, SQLite |
+| Front: the pages | `web/` | React 19, Vite, TanStack Router and Query, Tailwind, shadcn/ui |
 
-Une seule image : le front est construit pendant la création de l'image, puis servi par le même processus.
+One image: the front is built while building the image, then served by the same process.
 
 ```sh
 uv sync
-make check        # back : ruff + mypy + tests (faux Kura, faux LLM, horloge fixe) ; front : biome + tsc
-make e2e          # parcours dans Chromium (Playwright), front construit d'abord
-make dev          # front construit puis serveur local sur le port 4580, réglages dans ./data/dev
-pnpm -C web dev   # front avec rechargement à chaud sur 4581 (appels /api envoyés au 4580)
-set -a; . ./.env; set +a; uv run pytest -m "kura_live or ollama_live"   # vrais Kura et Ollama, en lecture (.env.example)
+make check        # back: ruff + mypy + tests (fake Kura, fake LLM, fixed clock); front: biome + tsc
+make e2e          # journeys in Chromium (Playwright), front built first
+make dev          # front built, then local server on port 4580, settings in ./data/dev
+pnpm -C web dev   # front with hot reload on 4581 (/api calls sent to 4580)
+set -a; . ./.env; set +a; uv run pytest -m "kura_live or ollama_live"   # real Kura and Ollama, read only (.env.example)
 ```
 
-Licence MIT.
+MIT licence.

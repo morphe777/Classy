@@ -239,8 +239,8 @@ def _form(**over):
 
 
 def test_d26_form_parses_and_validates():
-    s = config.parse_form(_form(passes="5", threshold="0,8", shuffle_categories="on", tz="UTC"), config.Settings())
-    assert (s.passes, s.threshold, s.shuffle_categories, s.tz) == (5, 0.8, True, "UTC")
+    s = config.parse_form(_form(passes="5", threshold="0,8", shuffle_categories="on"), config.Settings())
+    assert (s.passes, s.threshold, s.shuffle_categories) == (5, 0.8, True)
     assert (s.num_ctx, s.model) == (16384, "qwen3.5:4b")  # defaults (D-24)
     for bad in (
         {"passes": "0"},
@@ -248,13 +248,35 @@ def test_d26_form_parses_and_validates():
         {"telegram_bot_token": "t"},  # without chat id
         {"num_ctx": "100"},
         {"schedule_cron_0": "every day", "schedule_on_0": "on"},
-        {"tz": "Mars/Olympus"},
         {"kura_url": "kura.example.test/mcp"},
         {"kura_ca_pem": "not a certificate"},
         {"log_level": "LOUD"},
     ):
         with pytest.raises(config.ConfigError):
             config.parse_form(_form(**bad), config.Settings())
+
+
+def test_data_dir_must_be_writable_else_a_clear_stop(tmp_path, monkeypatch, capsys):
+    """Dev skill: at startup Classy checks it can write in /data; otherwise it stops with UID and owner."""
+    from classy import cli
+
+    assert config.data_dir_problem(str(tmp_path)) is None and not list(tmp_path.iterdir())  # probe removed
+    missing = tmp_path / "nope"
+    msg = config.data_dir_problem(str(missing))
+    assert msg and "expected 1000:1000" in msg and "missing" in msg and "chown -R 1000:1000" in msg
+    monkeypatch.setenv("CLASSY_DATA_DIR", str(missing))
+    assert cli.main(["serve"]) == 2
+    assert "Startup error:" in capsys.readouterr().err
+
+
+def test_d34_paris_time_whatever_was_saved_before():
+    """D-34: hours and days are Paris time; the former time zone setting is ignored, not an error."""
+    db = Database(":memory:")
+    store = config.SettingsStore(db)
+    store.save(config.Settings())
+    db.set_meta("settings", db.get_meta("settings").replace('"schedules"', '"tz": "UTC", "schedules"', 1))
+    assert "tz" not in {f.name for f in config.FIELDS} and store.get() == config.Settings()
+    assert config.ZONE.key == "Europe/Paris"
 
 
 def test_d26_ca_pem_accepted_and_used_by_the_kura_client():
@@ -493,3 +515,15 @@ def test_u5_u6_ollama_models_and_context():
     assert c.max_context("qwen3.5:9b") == 262144 and c.max_context("bare") is None
     down = OllamaClient("http://o", "m", 0.2, 16384, "1m", transport=httpx.MockTransport(lambda r: httpx.Response(500)))
     assert down.models() == [] and down.max_context("x") is None
+
+
+def test_image_and_stack_run_as_1000_with_data_in_a_host_folder():
+    """Dev skill: user 1000:1000 everywhere; all persistent data in /data, a bind mount; image in :latest."""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1] / "install"
+    dockerfile = (root / "Dockerfile").read_text()
+    compose = (root / "docker-compose.yml").read_text()
+    assert "USER 1000:1000" in dockerfile and "HEALTHCHECK" in dockerfile and "/healthz" in dockerfile
+    assert 'user: "1000:1000"' in compose and "- ./data:/data" in compose
+    assert "morphe777/classy:latest" in compose and "\nvolumes:" not in compose  # no named volume

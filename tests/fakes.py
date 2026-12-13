@@ -75,9 +75,9 @@ class FakeKura:
         if path in self.change_before_write:
             n.content += "\nedited"
         if n.hash != expected_hash:
-            raise KuraError("conflict", "La note a changé depuis la lecture : relire puis reclasser.")
+            raise KuraError("conflict", "The note changed since it was read: read it again, then classify.")
         if n.class_source == "human" and source == "classifier":
-            raise KuraError("forbidden", "Classement validé par un humain.")
+            raise KuraError("forbidden", "Classification validated by a human.")
         canon = next(c.name for c in self.categories if c.name.lower() == category.lower())
         n.category, n.class_source = canon, source
         self.writes.append({"path": path, "category": canon, "confidence": confidence, "source": source})

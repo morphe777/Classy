@@ -2,6 +2,11 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { ThemeToggle } from '../components/shell.tsx';
+import { Button } from '../components/ui/button.tsx';
+import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card.tsx';
+import { Input } from '../components/ui/input.tsx';
+import { Label } from '../components/ui/label.tsx';
+import { Banner } from '../components/ui.tsx';
 import { message, post } from '../lib/api.ts';
 import type { Session } from '../lib/types.ts';
 
@@ -9,21 +14,34 @@ import type { Session } from '../lib/types.ts';
 function AuthCard({ title, children }: { title: string; children: ReactNode }) {
   return (
     <>
-      <div className="top-actions floating">
+      <div className="fixed top-3 right-4">
         <ThemeToggle />
       </div>
-      <main id="main">
-        <section className="card narrow auth">
-          <div className="auth-brand">
-            <img src="/images/icon.svg" alt="" width="40" height="40" />
-            Classy
-          </div>
-          <h1>{title}</h1>
-          {children}
-        </section>
+      <main id="main" className="flex flex-1 items-start justify-center px-4 pt-[12vh]">
+        <Card className="w-full max-w-sm">
+          <CardHeader className="items-center text-center">
+            <div className="flex flex-col items-center gap-2 text-lg font-bold">
+              <img src="/images/icon.svg" alt="" width="40" height="40" />
+              Classy
+            </div>
+            <CardTitle>
+              <h1 className="text-xl font-semibold">{title}</h1>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">{children}</CardContent>
+        </Card>
       </main>
-      <footer>Classy</footer>
+      <footer className="px-4 py-6 text-center text-xs text-muted-foreground">Classy</footer>
     </>
+  );
+}
+
+function Field({ id, label, children }: { id: string; label: string; children: ReactNode }) {
+  return (
+    <div className="grid gap-1.5">
+      <Label htmlFor={id}>{label}</Label>
+      {children}
+    </div>
   );
 }
 
@@ -56,40 +74,38 @@ export function LoginPage() {
   return (
     <AuthCard title="Log in">
       {error && (
-        <p className="banner err" role="alert">
+        <Banner tone="err" role="alert">
           {error}
-        </p>
+        </Banner>
       )}
-      <form className="form" onSubmit={submit}>
+      <form className="grid gap-4" onSubmit={submit}>
         <input
           type="text"
           name="username"
           value="classy"
           autoComplete="username"
-          className="pm-only"
+          className="sr-only"
           tabIndex={-1}
           aria-hidden="true"
           readOnly
         />
-        <label htmlFor="password">
-          Password
-          <input
+        <Field id="password" label="Password">
+          <Input
             id="password"
             type="password"
             autoComplete="current-password"
             required
-            // biome-ignore lint/a11y/noAutofocus: the only field of the page
             autoFocus
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />
-        </label>
-        <button type="submit" className="block" disabled={busy}>
+        </Field>
+        <Button type="submit" className="w-full" disabled={busy}>
           Log in
-        </button>
+        </Button>
       </form>
-      <p className="center meta">
-        Forgotten password: in the container console, <code>classy set-password</code>.
+      <p className="text-center text-sm text-muted-foreground">
+        Forgotten password: in the container console, <code className="font-mono">classy set-password</code>.
       </p>
     </AuthCard>
   );
@@ -116,34 +132,30 @@ export function SetupPage({ session }: { session: Session }) {
   const min = session.min_length;
   return (
     <AuthCard title="First launch">
-      <p className="meta">
-        Choose the password of this interface. The setup code is in the container logs (Docker › Containers
-        › classy › Logs, line “first launch”).
+      <p className="text-sm text-muted-foreground">
+        Choose the password of this interface. The setup code is in the container logs (line “first launch”).
       </p>
       {error && (
-        <p className="banner err" role="alert">
+        <Banner tone="err" role="alert">
           {error}
-        </p>
+        </Banner>
       )}
-      <form className="form" onSubmit={submit}>
-        <label htmlFor="code">
-          Setup code
-          <input
+      <form className="grid gap-4" onSubmit={submit}>
+        <Field id="code" label="Setup code">
+          <Input
             id="code"
-            className="mono"
+            className="font-mono"
             autoComplete="off"
             autoCapitalize="characters"
             spellCheck={false}
             required
-            // biome-ignore lint/a11y/noAutofocus: first field of the page
             autoFocus
             value={form.code}
             onChange={set('code')}
           />
-        </label>
-        <label htmlFor="password">
-          Password ({min} characters or more)
-          <input
+        </Field>
+        <Field id="password" label={`Password (${min} characters or more)`}>
+          <Input
             id="password"
             type="password"
             autoComplete="new-password"
@@ -152,10 +164,9 @@ export function SetupPage({ session }: { session: Session }) {
             value={form.password}
             onChange={set('password')}
           />
-        </label>
-        <label htmlFor="again">
-          Password again
-          <input
+        </Field>
+        <Field id="again" label="Password again">
+          <Input
             id="again"
             type="password"
             autoComplete="new-password"
@@ -164,10 +175,10 @@ export function SetupPage({ session }: { session: Session }) {
             value={form.again}
             onChange={set('again')}
           />
-        </label>
-        <button type="submit" className="block" disabled={busy}>
+        </Field>
+        <Button type="submit" className="w-full" disabled={busy}>
           Set the password
-        </button>
+        </Button>
       </form>
     </AuthCard>
   );

@@ -1,4 +1,4 @@
-"""Evaluation CLI (spec "Outil d'évaluation"): models × hand-made reference file.
+"""Evaluation CLI (spec: evaluation tool): models × hand-made reference file.
 
 The metric that counts: UNDER-classifications, predicted category LESS sensitive than expected (E1).
 Notes are read once through Kura and kept in memory only; nothing is written to Kura.

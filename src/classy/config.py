@@ -15,11 +15,14 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
 from typing import Any
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from zoneinfo import ZoneInfo
 
 from croniter import croniter
 
 from classy.db import Database
+
+# Dev skill: days and hours are Paris time (schedules, run times, "today"), whatever the host.
+ZONE = ZoneInfo("Europe/Paris")
 
 
 class ConfigError(ValueError):
@@ -37,6 +40,30 @@ class Boot:
     @property
     def db_path(self) -> Path:
         return Path(self.data_dir) / "classy.db"
+
+
+APP_UID_GID = "1000:1000"  # dev skill: the image runs as this user; the host folder of /data belongs to it
+
+
+def data_dir_problem(data_dir: str) -> str | None:
+    """None when the process can write in the data folder; otherwise a message for the container logs."""
+    d = Path(data_dir)
+    probe = d / ".write-test"
+    try:
+        probe.write_bytes(b"")
+        probe.unlink()
+        return None
+    except OSError:
+        pass
+    try:
+        st = d.stat()
+        owner = f"owned by {st.st_uid}:{st.st_gid}"
+    except OSError:
+        owner = "missing"
+    return (
+        f"{data_dir} is not writable: Classy runs as {os.getuid()}:{os.getgid()} (expected {APP_UID_GID}) "
+        f"and the folder is {owner}. On the host: chown -R {APP_UID_GID} <host folder mounted on {data_dir}>."
+    )
 
 
 def boot(env: Mapping[str, str] | None = None) -> Boot:
@@ -87,7 +114,6 @@ class Settings:
     fallback_category: str = ""  # empty = most sensitive active category
     # Scheduling
     schedules: tuple[Schedule, ...] = (Schedule("0 3 * * *"),)
-    tz: str = "Europe/Paris"
     # Alerts (D-04)
     telegram_bot_token: str = field(default="", repr=False)
     telegram_chat_id: str = ""
@@ -146,10 +172,6 @@ class Settings:
         for x in self.schedules:
             if not croniter.is_valid(x.cron):
                 raise bad("schedules", f"{x.cron!r} is not a valid cron expression (5 fields, e.g. 0 3 * * *)")
-        try:
-            ZoneInfo(self.tz)
-        except (ZoneInfoNotFoundError, ValueError):
-            raise bad("tz", "unknown time zone (e.g. Europe/Paris)") from None
         if bool(self.telegram_bot_token) != bool(self.telegram_chat_id):
             raise ConfigError("Telegram: the bot token and the chat id go together")
         if not 1 <= self.gelf_port <= 65535:
@@ -193,7 +215,6 @@ FIELDS: tuple[Field, ...] = (
     Field("threshold", "Confidence threshold", "Classification", "float"),
     Field("fallback_category", "Fallback category", "Classification", "category"),
     Field("schedules", "Schedules (cron)", "Schedule", "schedules"),
-    Field("tz", "Time zone", "Schedule", "text"),
     Field("telegram_bot_token", "Telegram bot token", "Alerts", "secret"),
     Field("telegram_chat_id", "Telegram chat id", "Alerts", "text"),
     Field("public_url", "Classy public URL", "Alerts", "text"),

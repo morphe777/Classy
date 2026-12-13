@@ -1,7 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useFlash } from '../components/shell.tsx';
-import { Empty, Failed, Loading, PageHead } from '../components/ui.tsx';
+import { Button } from '../components/ui/button.tsx';
+import { NativeSelect, NativeSelectOption } from '../components/ui/native-select.tsx';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table.tsx';
+import { Banner, Empty, Failed, Loading, PageHead, Panel } from '../components/ui.tsx';
 import { get, message, post } from '../lib/api.ts';
 import type { CategoryRef, Note, Notes } from '../lib/types.ts';
 
@@ -35,59 +38,59 @@ function Actions({ n, categories }: { n: Note; categories: CategoryRef[] }) {
     onSettled: () => qc.invalidateQueries(),
   });
   return (
-    <div className="row-actions">
+    <div className="flex flex-wrap items-center justify-end gap-2">
       {n.proposed && n.proposed !== n.current && (
-        <button
-          type="button"
-          className="small"
-          disabled={m.isPending}
-          onClick={() => m.mutate({ action: 'accept' })}
-        >
+        <Button size="sm" disabled={m.isPending} onClick={() => m.mutate({ action: 'accept' })}>
           Accept {n.proposed}
-        </button>
+        </Button>
       )}
       {n.current && (
-        <button
-          type="button"
-          className="secondary small"
+        <Button
+          size="sm"
+          variant="outline"
           disabled={m.isPending}
           onClick={() => m.mutate({ action: 'keep' })}
         >
           Keep {n.current}
-        </button>
+        </Button>
       )}
       <form
+        className="flex items-center gap-2"
         onSubmit={(e) => {
           e.preventDefault();
           if (other) m.mutate({ action: 'choose', category: other });
         }}
       >
-        <select
+        <NativeSelect
+          size="sm"
           aria-label={`Other category for ${n.path}`}
           required
           value={other}
           onChange={(e) => setOther(e.target.value)}
         >
-          <option value="">Other…</option>
+          <NativeSelectOption value="">Other…</NativeSelectOption>
           {categories.map((c) => (
-            <option key={c.name} value={c.name}>
+            <NativeSelectOption key={c.name} value={c.name}>
               {c.name} ({c.level})
-            </option>
+            </NativeSelectOption>
           ))}
-        </select>
-        <button type="submit" className="secondary small" disabled={m.isPending}>
+        </NativeSelect>
+        <Button type="submit" size="sm" variant="outline" disabled={m.isPending}>
           Set
-        </button>
+        </Button>
       </form>
     </div>
   );
 }
 
-function Tags({ n, tone = '' }: { n: Note; tone?: string }) {
+function Tags({ n, error = false }: { n: Note; error?: boolean }) {
   return (
-    <div className="tags">
+    <div className="flex flex-wrap gap-1">
       {n.motives.map((m) => (
-        <span key={m.code} className={`tag ${tone}`}>
+        <span
+          key={m.code}
+          className={`rounded-md px-1.5 py-0.5 text-xs ${error ? 'bg-destructive/10 text-destructive' : 'bg-muted'}`}
+        >
           {m.text}
         </span>
       ))}
@@ -95,14 +98,19 @@ function Tags({ n, tone = '' }: { n: Note; tone?: string }) {
   );
 }
 
+const Reason = ({ text }: { text: string | null }) =>
+  text ? <p className="mt-1 text-sm whitespace-normal text-muted-foreground">{text}</p> : null;
+
 function Proposal({ n }: { n: Note }) {
   return (
     <>
       {n.proposed ?? '—'}
-      {n.mixed && <span className="tag warn"> split</span>}
+      {n.mixed && <span className="ml-1 rounded-md bg-warning/10 px-1.5 text-xs text-warning">split</span>}
     </>
   );
 }
+
+const PATH = 'max-w-[28ch] font-medium break-words whitespace-normal';
 
 export function ReviewPage() {
   const review = useNotes('review');
@@ -121,98 +129,86 @@ export function ReviewPage() {
         title="Review queue"
         meta="Your choice is written to Kura as a human classification: Classy will never change it."
       />
-      {!cats.length && <p className="banner info">No run yet: categories are known after the first run.</p>}
-      <section className="card flush">
-        <div className="card-head">
-          <h2>
-            To review <span className="badge">{review.data.rows.length}</span>
-          </h2>
-        </div>
+      {!cats.length && <Banner tone="info">No run yet: categories are known after the first run.</Banner>}
+      <Panel title="To review" count={review.data.rows.length}>
         {review.data.rows.length ? (
-          <div className="scroll">
-            <table className="cards">
-              <thead>
-                <tr>
-                  <th>Note</th>
-                  <th>Current</th>
-                  <th>Proposal</th>
-                  <th className="num">Confidence</th>
-                  <th>Why</th>
-                  <th className="num">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {review.data.rows.map((n) => (
-                  <tr key={n.path}>
-                    <td className="path cell-main">{n.path}</td>
-                    <td data-label="Current">{n.current ?? '—'}</td>
-                    <td data-label="Proposal">
-                      <Proposal n={n} />
-                    </td>
-                    <td data-label="Confidence" className="num">
-                      <Confidence n={n} />
-                    </td>
-                    <td>
-                      <Tags n={n} />
-                      {n.reason && <div className="reason">{n.reason}</div>}
-                    </td>
-                    <td className="actions">
-                      <Actions n={n} categories={cats} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="pl-5">Note</TableHead>
+                <TableHead>Current</TableHead>
+                <TableHead>Proposal</TableHead>
+                <TableHead className="text-right">Confidence</TableHead>
+                <TableHead>Why</TableHead>
+                <TableHead className="pr-5 text-right">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {review.data.rows.map((n) => (
+                <TableRow key={n.path} className="align-top">
+                  <TableCell className={`pl-5 ${PATH}`}>{n.path}</TableCell>
+                  <TableCell>{n.current ?? '—'}</TableCell>
+                  <TableCell>
+                    <Proposal n={n} />
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    <Confidence n={n} />
+                  </TableCell>
+                  <TableCell className="min-w-[24ch]">
+                    <Tags n={n} />
+                    <Reason text={n.reason} />
+                  </TableCell>
+                  <TableCell className="pr-5">
+                    <Actions n={n} categories={cats} />
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
         ) : (
           <Empty title="Nothing to review">Notes Classy is unsure about appear here.</Empty>
         )}
-      </section>
+      </Panel>
 
-      <section className="card flush" id="errors">
-        <div className="card-head">
-          <div>
-            <h2>
-              Errors <span className="badge">{errors.data.rows.length}</span>
-            </h2>
-            <p className="meta">Retried automatically at each run. You can also classify them yourself.</p>
-          </div>
-        </div>
+      <Panel
+        id="errors"
+        title="Errors"
+        count={errors.data.rows.length}
+        meta="Retried automatically at each run. You can also classify them yourself."
+      >
         {errors.data.rows.length ? (
-          <div className="scroll">
-            <table className="cards">
-              <thead>
-                <tr>
-                  <th>Note</th>
-                  <th>Current</th>
-                  <th>Error</th>
-                  <th>Since</th>
-                  <th className="num">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {errors.data.rows.map((n) => (
-                  <tr key={n.path}>
-                    <td className="path cell-main">{n.path}</td>
-                    <td data-label="Current">{n.current ?? '—'}</td>
-                    <td data-label="Error">
-                      {n.action} <Tags n={n} tone="err" />
-                    </td>
-                    <td data-label="Since">
-                      <time>{n.since}</time>
-                    </td>
-                    <td className="actions">
-                      <Actions n={n} categories={cats} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="pl-5">Note</TableHead>
+                <TableHead>Current</TableHead>
+                <TableHead>Error</TableHead>
+                <TableHead>Since</TableHead>
+                <TableHead className="pr-5 text-right">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {errors.data.rows.map((n) => (
+                <TableRow key={n.path} className="align-top">
+                  <TableCell className={`pl-5 ${PATH}`}>{n.path}</TableCell>
+                  <TableCell>{n.current ?? '—'}</TableCell>
+                  <TableCell className="whitespace-normal">
+                    {n.action} <Tags n={n} error />
+                  </TableCell>
+                  <TableCell>
+                    <time>{n.since}</time>
+                  </TableCell>
+                  <TableCell className="pr-5">
+                    <Actions n={n} categories={cats} />
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
         ) : (
           <Empty title="No error">Notes Classy could not classify appear here.</Empty>
         )}
-      </section>
+      </Panel>
     </>
   );
 }
@@ -227,46 +223,46 @@ export function DisagreementsPage() {
         title="Disagreements with your classifications"
         meta="Classy never overwrites your classification. Keep yours, or accept the proposal."
       />
-      <section className="card flush">
+      <Panel title="Disagreements" count={q.data.rows.length}>
         {q.data.rows.length ? (
-          <div className="scroll">
-            <table className="cards">
-              <thead>
-                <tr>
-                  <th>Note</th>
-                  <th>Yours</th>
-                  <th>Proposal</th>
-                  <th className="num">Confidence</th>
-                  <th>Why</th>
-                  <th className="num">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {q.data.rows.map((n) => (
-                  <tr key={n.path}>
-                    <td className="path cell-main">{n.path}</td>
-                    <td data-label="Yours">{n.current ?? '—'}</td>
-                    <td data-label="Proposal">
-                      <Proposal n={n} />
-                    </td>
-                    <td data-label="Confidence" className="num">
-                      <Confidence n={n} />
-                    </td>
-                    <td>{n.reason && <div className="reason">{n.reason}</div>}</td>
-                    <td className="actions">
-                      <Actions n={n} categories={q.data.categories} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="pl-5">Note</TableHead>
+                <TableHead>Yours</TableHead>
+                <TableHead>Proposal</TableHead>
+                <TableHead className="text-right">Confidence</TableHead>
+                <TableHead>Why</TableHead>
+                <TableHead className="pr-5 text-right">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {q.data.rows.map((n) => (
+                <TableRow key={n.path} className="align-top">
+                  <TableCell className={`pl-5 ${PATH}`}>{n.path}</TableCell>
+                  <TableCell>{n.current ?? '—'}</TableCell>
+                  <TableCell>
+                    <Proposal n={n} />
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    <Confidence n={n} />
+                  </TableCell>
+                  <TableCell className="min-w-[24ch]">
+                    <Reason text={n.reason} />
+                  </TableCell>
+                  <TableCell className="pr-5">
+                    <Actions n={n} categories={q.data.categories} />
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
         ) : (
           <Empty title="No disagreement">
             When Classy proposes another category than yours, it appears here.
           </Empty>
         )}
-      </section>
+      </Panel>
     </>
   );
 }

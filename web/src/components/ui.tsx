@@ -1,61 +1,80 @@
-import { type ReactNode, useRef } from 'react';
+import type { ReactNode } from 'react';
+import { cn } from '@/lib/utils';
+import { Markdown } from './markdown.tsx';
+import { Alert, AlertDescription } from './ui/alert.tsx';
+import { Popover, PopoverContent, PopoverTrigger } from './ui/popover.tsx';
 
-// « i » help bubble (Kura's model): opens on hover or focus, never a TAB stop; the text comes from the
-// API, already escaped and formatted by the server (classy/web/help.py).
-export function Info({ html }: { html: string }) {
-  const tip = useRef<HTMLSpanElement>(null);
-  const place = () => {
-    const el = tip.current;
-    if (!el) return;
-    el.classList.remove('left', 'right');
-    requestAnimationFrame(() => {
-      const r = el.getBoundingClientRect();
-      if (r.right > document.documentElement.clientWidth - 8) el.classList.add('left');
-      else if (r.left < 8) el.classList.add('right');
-    });
-  };
+// « i » help: opens on hover, click or tap; never a TAB stop (dev skill, keyboard). Text from the API.
+export function Info({ text }: { text: string }) {
   return (
-    <>
-      <button
-        type="button"
-        className="info"
+    <Popover>
+      <PopoverTrigger
+        openOnHover
+        delay={100}
         tabIndex={-1}
         aria-label="Help"
-        onMouseEnter={place}
-        onFocus={place}
+        className="relative inline-grid size-[18px] shrink-0 cursor-help place-items-center rounded-full border border-border bg-background font-serif text-[11px] font-bold text-muted-foreground italic after:absolute after:-inset-[13px] hover:border-primary hover:text-primary"
       >
         i
-      </button>
-      {/* biome-ignore lint/security/noDangerouslySetInnerHtml: server text, escaped before formatting */}
-      <span className="tip" role="tooltip" ref={tip} dangerouslySetInnerHTML={{ __html: html }} />
-    </>
+      </PopoverTrigger>
+      <PopoverContent
+        side="bottom"
+        align="start"
+        className="w-auto max-w-[min(340px,86vw)] text-[13px] leading-snug"
+      >
+        <Markdown text={text} />
+      </PopoverContent>
+    </Popover>
   );
 }
 
-export function Lbl({ text, help }: { text: string; help: string }) {
+export function Lbl({ text, help, htmlFor }: { text: string; help: string; htmlFor?: string }) {
   return (
-    <span className="lbl">
-      {text}
-      <Info html={help} />
+    <span className="inline-flex items-center gap-1.5 text-sm font-medium">
+      {htmlFor ? <label htmlFor={htmlFor}>{text}</label> : text}
+      <Info text={help} />
     </span>
   );
 }
 
 export function Empty({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="empty-state">
-      <strong>{title}</strong>
-      {children}
+    <div className="px-4 py-10 text-center text-muted-foreground">
+      <p className="font-semibold text-foreground">{title}</p>
+      <p className="mt-1">{children}</p>
     </div>
   );
 }
 
 export function Loading() {
-  return <p className="muted">Loading…</p>;
+  return <p className="text-muted-foreground">Loading…</p>;
+}
+
+export type Tone = 'ok' | 'err' | 'info';
+const TONE: Record<Tone, string> = {
+  ok: 'border-success/40 text-success',
+  err: 'border-destructive/40 text-destructive',
+  info: 'border-primary/30 text-foreground',
+};
+
+export function Banner({
+  tone,
+  children,
+  role,
+}: {
+  tone: Tone;
+  children: ReactNode;
+  role?: 'status' | 'alert';
+}) {
+  return (
+    <Alert role={role} className={cn('mb-4', TONE[tone])}>
+      <AlertDescription className="text-inherit">{children}</AlertDescription>
+    </Alert>
+  );
 }
 
 export function Failed({ error }: { error: unknown }) {
-  return <p className="banner err">{error instanceof Error ? error.message : 'Unexpected error.'}</p>;
+  return <Banner tone="err">{error instanceof Error ? error.message : 'Unexpected error.'}</Banner>;
 }
 
 export function PageHead({
@@ -68,12 +87,76 @@ export function PageHead({
   children?: ReactNode;
 }) {
   return (
-    <div className="page-head">
+    <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
       <div>
-        <h1>{title}</h1>
-        {meta && <p className="meta">{meta}</p>}
+        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+        {meta && <p className="mt-1 text-sm text-muted-foreground">{meta}</p>}
       </div>
-      {children && <div className="btn-row">{children}</div>}
+      {children && <div className="flex flex-wrap gap-2">{children}</div>}
     </div>
+  );
+}
+
+// A card with a head (title, meta, actions) and a body flush with its edges (tables).
+export function Panel({
+  title,
+  meta,
+  count,
+  id,
+  actions,
+  children,
+  className,
+}: {
+  title: ReactNode;
+  meta?: ReactNode;
+  count?: number;
+  id?: string;
+  actions?: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <section id={id} className={cn('mb-6 overflow-hidden rounded-xl border bg-card shadow-xs', className)}>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-4">
+        <div>
+          <h2 className="flex items-center gap-2 text-base font-semibold">
+            {title}
+            {count !== undefined && (
+              <span className="rounded-full bg-muted px-2 text-xs font-semibold text-muted-foreground">
+                {count}
+              </span>
+            )}
+          </h2>
+          {meta && <p className="mt-0.5 text-sm text-muted-foreground">{meta}</p>}
+        </div>
+        {actions}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+// A state word with a dot; colour only when it means something.
+export function State({
+  tone,
+  children,
+}: {
+  tone: 'ok' | 'warn' | 'err' | 'info' | 'none';
+  children: ReactNode;
+}) {
+  const c = {
+    ok: 'bg-success/10 text-success',
+    warn: 'bg-warning/10 text-warning',
+    err: 'bg-destructive/10 text-destructive',
+    info: 'bg-primary/10 text-primary',
+    none: 'bg-muted text-muted-foreground',
+  }[tone];
+  return (
+    <span
+      className={cn('inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-semibold', c)}
+    >
+      <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
+      {children}
+    </span>
   );
 }

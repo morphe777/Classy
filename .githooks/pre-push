@@ -6,7 +6,7 @@ set -u
 root=$(git rev-parse --show-toplevel)
 list="$root/data/private/personal-strings.txt"
 if [ ! -s "$list" ]; then
-  echo "pre-push: liste absente ou vide ($list), push refuse." >&2
+  echo "pre-push: list missing or empty ($list), push refused." >&2
   exit 1
 fi
 zero=0000000000000000000000000000000000000000
@@ -25,10 +25,10 @@ while read -r _local_ref local_sha _remote_ref remote_sha; do
               git show --format= --text --no-ext-diff --first-parent "$c" | grep -a '^+' ; } \
             | grep -a -i -c -F -f "$list")
     if [ "${hits:-0}" -gt 0 ]; then
-      echo "pre-push: commit ${c:0:10} : $hits ligne(s) avec une chaine personnelle (valeur non affichee)." >&2
+      echo "pre-push: commit ${c:0:10}: $hits line(s) with a personal string (value not shown)." >&2
       status=1
     fi
   done
 done
-[ $status -ne 0 ] && echo "pre-push: push refuse. Controle : grep -iFf data/private/personal-strings.txt" >&2
+[ $status -ne 0 ] && echo "pre-push: push refused. Check: grep -iFf data/private/personal-strings.txt" >&2
 exit $status

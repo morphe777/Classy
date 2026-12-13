@@ -21,3 +21,8 @@ dist/
 __pycache__/
 target/
 coverage/
+
+# Notes written for the AI (dev skill): never in Git
+CLAUDE.md
+docs/
+tools/kura-local/README.md

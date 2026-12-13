@@ -1,100 +1,113 @@
 # Changelog
 
-Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [SemVer](https://semver.org/lang/fr/).
+Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-13
+### Changed
+- **Host migration needed**: all data is now in `/data`, mounted from a host folder (`./data:/data`) instead of a named Docker volume, and the container runs as `1000:1000`. Copy the old volume into the folder and give it to `1000:1000` (see README › Deploy). The `/config` mount is gone: put the evaluation reference in `/data`.
+- At startup, Classy checks that it can write in `/data`; otherwise it stops at once, with the expected user and the folder's owner in its logs.
+- Days and hours are always Paris time (Europe/Paris): the "Time zone" setting is gone, a value saved earlier is ignored.
+- New look: the interface is built with Tailwind and shadcn/ui, with Classy's blue as its colour. Same pages, same behaviour.
+- Larger touch targets and 16 px field text on phones and tablets; the "i" help opens on a tap too.
+- The theme (automatic, light, dark) is kept by the browser; choose it again once after the update.
+- Repository: English only; notes for the AI tooling are no longer published.
+
+### Fixed
+- The cron table stays readable on a phone (it scrolls sideways in its card).
+
 ## [1.2.0] - 2026-12-13
 ### Added
-- Pied de page (D-32) : `Classy <version> · <commit>`, dernier run avec une coche verte ou une croix rouge discrètes, prochain run (« today », « tomorrow »… dans le fuseau réglé).
-- Version cliquable : fenêtre « What's new » avec les dernières versions et un lien vers l'historique complet.
-- « New version: reload » quand Classy a été mis à jour pendant que l'onglet restait ouvert (vérifié toutes les 5 min et au retour sur l'onglet).
-- Un état anormal (dernier run en échec, aucune planification, Classy non configuré) s'affiche en rouge doux, avec un lien vers la page qui l'explique.
+- Footer: `Classy <version> · <commit>`, last run with a discreet green check or red cross, next run ("today", "tomorrow"…).
+- Clickable version: "What's new" window with the latest versions and a link to the full history.
+- "New version: reload" when Classy was updated while the tab stayed open (checked every 5 min and when coming back to the tab).
+- An abnormal state (last run failed, no schedule, Classy not configured) shows in soft red, with a link to the page that explains it.
 
 ### Security
-- Plus de version avant connexion : retirée de `/healthz` (qui répond `{"status": "ok"}`) et de la page de connexion ; la description OpenAPI demande une session.
+- No version before login: removed from `/healthz` (which answers `{"status": "ok"}`) and from the login page; the OpenAPI description needs a session.
 
 ## [1.1.0] - 2026-12-13
 ### Added
-- Administration › Schedule : les crons en tableau (actif, cron, signification) ; la colonne « Meaning » lit chaque cron en clair (bibliothèque cronstrue) et signale un cron invalide avant l'enregistrement.
+- Administration › Schedule: crons as a table (on, cron, meaning); the "Meaning" column reads each cron in plain English (cronstrue library) and flags an invalid cron before saving.
 
 ### Fixed
-- La bulle d'aide d'un champ s'ouvre à côté de son « i », et non à l'autre bout de la ligne.
-- La barre « Save » vient en dernier, après « Kura categories », avec l'espace habituel au-dessus.
-- Vider un cron au milieu de la liste ne crée plus deux lignes vides.
+- A field's help bubble opens next to its "i", not at the other end of the row.
+- The "Save" bar comes last, after "Kura categories", with the usual space above.
+- Emptying a cron in the middle of the list no longer creates two empty rows.
 
 ## [1.0.0] - 2026-12-12
 ### Changed
-- **Front séparé du back** (D-31), sur le modèle de Memento : API JSON `/api/v1` (décrite en OpenAPI) et front React (Vite, TanStack Router et Query) dans `web/`. Une seule image, un seul port : rien ne change pour le déploiement.
-- Même apparence qu'en 0.5.0 (feuille de style de Kura, bleu de Classy).
+- **Front separated from the back**: JSON API `/api/v1` (described in OpenAPI) and a React front (Vite, TanStack Router and Query) in `web/`. One image, one port: nothing changes for the deployment.
+- Same look as in 0.5.0 (Kura's stylesheet, Classy's blue).
 
 ### Added
-- Progression du run en direct (bandeau, compteurs du menu), sans recharger la page ; à la fin du run, chaque page se met à jour.
-- Administration : la barre « Save » signale les modifications non enregistrées, et le navigateur prévient avant de quitter la page ; le contexte maximum suit le modèle choisi, avant d'enregistrer ; les bulles d'aide restent dans l'écran.
-- Thème changé sans recharger la page.
+- Live run progress (banner, menu counters), without reloading the page; at the end of the run, each page updates.
+- Administration: the "Save" bar flags unsaved changes, and the browser warns before leaving the page; the maximum context follows the chosen model, before saving; help bubbles stay on screen.
+- Theme changed without reloading the page.
 
 ### Security
-- Requêtes qui modifient : JSON et même origine obligatoires, en plus du cookie SameSite=Strict ; CSP `script-src 'self'`.
+- Requests that change something: JSON and same origin required, on top of the SameSite=Strict cookie; CSP `script-src 'self'`.
 
 ## [0.5.0] - 2026-12-12
 ### Changed
-- Apparence harmonisée avec Kura : même feuille de style (couleurs bleues de Classy), mêmes tailles de texte, boutons, champs, pastilles d'état, bandeaux, cartes, tableaux et bulles d'aide.
-- Accueil : tuiles et graphiques en barres de Kura ; le prochain run affiche l'heure, le jour en dessous.
-- Administration sur le modèle des réglages de Kura : sommaire collant à gauche, une carte par section avec une phrase de présentation, barre « Save » collée en bas de l'écran ; les réglages de Kura sont repliés tant que Kura répond.
-- Connexion et premier lancement : icône et nom centrés, comme Kura.
-- Runs : « Run now » et « Reclassify all » en haut à droite de la page.
+- Look harmonised with Kura: same stylesheet (Classy's blue colours), same text sizes, buttons, fields, state pills, banners, cards, tables and help bubbles.
+- Home: Kura's tiles and bar charts; the next run shows the hour, with the day below.
+- Administration on the model of Kura's settings: sticky table of contents on the left, one card per section with an introduction, "Save" bar stuck to the bottom of the screen; Kura's settings are folded while Kura answers.
+- Login and first launch: icon and name centred, like Kura.
+- Runs: "Run now" and "Reclassify all" at the top right of the page.
 
 ## [0.4.1] - 2026-12-12
 ### Changed
-- Barre du haut sur le modèle de Kura : fond clair teinté de bleu (l'icône ressort), menu aligné sur le bord des blocs.
-- Contenu centré, 1 300 px au plus, comme Kura ; pied de page centré.
+- Top bar on Kura's model: light background tinted blue (the icon stands out), menu aligned on the edge of the blocks.
+- Content centred, 1,300 px at most, like Kura; centred footer.
 
 ## [0.4.0] - 2026-12-12
 ### Added
-- Page d'accueil : tuiles (notes, à revoir, désaccords, erreurs, vitesse, dernier et prochain run), chacune vers sa page ; « Errors » mène à la liste des erreurs de la revue. Graphiques : notes par catégorie, accord des passages, vitesse et volume des derniers runs. Après connexion, Classy ouvre l'accueil.
-- Trois thèmes (automatique, clair, sombre), bouton en haut à droite, gardé dans un cookie (D-30).
-- Administration : un « i » sur chaque bloc et chaque réglage, avec une aide mise en forme ; la touche Tab ne s'y arrête pas.
-- Modèle choisi dans la liste des modèles installés dans Ollama (taille, paramètres, quantification), lue en direct ; champ libre si Ollama ne répond pas.
-- Contexte maximum du modèle affiché sous `num_ctx` ; une valeur au-dessus est refusée (D-30).
+- Home page: tiles (notes, to review, disagreements, errors, speed, last and next run), each leading to its page; "Errors" leads to the review's error list. Charts: notes per category, pass agreement, speed and volume of recent runs. After login, Classy opens the home page.
+- Three themes (automatic, light, dark), button at the top right, kept in a cookie.
+- Administration: an "i" on each block and each setting, with formatted help; the Tab key does not stop on it.
+- Model chosen from the list of models installed in Ollama (size, parameters, quantization), read live; free field if Ollama does not answer.
+- Maximum context of the model shown under `num_ctx`; a higher value is refused.
 
 ### Changed
-- Barre du haut comme Kura : icône à gauche, menu au centre, thème et déconnexion à droite ; bleu de l'icône comme couleur dominante.
-- Administration : blocs repliables ; Kura replié une fois joignable.
-- « Send a test alert » dans le bloc Alerts ; il teste les valeurs affichées, même non enregistrées, sans les enregistrer (D-30).
+- Top bar like Kura: icon on the left, menu in the centre, theme and logout on the right; the icon's blue as main colour.
+- Administration: folding blocks; Kura folded once reachable.
+- "Send a test alert" in the Alerts block; it tests the values shown, even unsaved, without saving them.
 
 ## [0.3.0] - 2026-12-12
 ### Added
-- Plusieurs planifications (crons), chacune activable par une case (D-28).
+- Several schedules (crons), each turned on by a box.
 
 ### Fixed
-- Un délai dépassé par Ollama sur une note ne fait plus échouer tout le run : la note passe en erreur (motif *timeout*) et le run continue ; les notes en erreur passent en dernier au run suivant (D-29).
+- An Ollama timeout on a note no longer fails the whole run: the note goes to error (reason *timeout*) and the run goes on; notes in error come last at the next run.
 
 ### Changed
-- Ollama injoignable : le run finit en `incomplete` (reprise au run suivant) au lieu de `failed` (D-29).
-- Icônes dans `images/` à la racine (règle de livraison) : `icon.svg` est la source, servie par l'interface ; `favicon.ico`, `apple-touch-icon.png` et `icon-512.png` en sont générés par `tools/icons/render.py`.
+- Ollama unreachable: the run ends `incomplete` (resumed at the next run) instead of `failed`.
+- Icons in `images/` at the root: `icon.svg` is the source, served by the interface; `favicon.ico`, `apple-touch-icon.png` and `icon-512.png` are generated from it by `tools/icons/render.py`.
 
 ## [0.2.1] - 2026-12-12
 ### Added
-- Icône de Classy (note étiquetée) : barre du haut, favicon (16, 32, 48 px), icône iPhone (180 px), PNG 512×512 (`install/icon-512.png`).
-- Administration : cause précise quand Kura est injoignable (CA manquante, jeton refusé, hôte introuvable, port fermé, délai, chemin de l'URL, HTTP n), aussi écrite dans les logs (`kura check failed`, champ `cause`).
+- Classy's icon (tagged note): top bar, favicon (16, 32, 48 px), iPhone icon (180 px), 512×512 PNG.
+- Administration: precise cause when Kura is unreachable (missing CA, refused token, unknown host, closed port, timeout, URL path, HTTP n), also written in the logs (`kura check failed`, field `cause`).
 
 ## [0.2.0] - 2026-12-12
 ### Changed
-- Tous les réglages se font dans Administration (Kura, Ollama, modèle, classement, planification, alertes, logs), stockés en base, pris au run suivant (D-26). La stack ne garde que l'IP publiée et le dossier de la console.
-- CA privée de Kura : PEM collé dans Administration au lieu d'un fichier.
-- Composes en `morphe777/classy:latest` (règle de livraison) ; une version précise sert à revenir en arrière.
-- Premier mot de passe sur une page de premier lancement, protégée par un code à usage unique écrit dans les logs du conteneur (D-27).
+- Every setting is made in Administration (Kura, Ollama, model, classification, schedule, alerts, logs), stored in the database, applied at the next run. The stack only keeps the published IP and the console folder.
+- Kura's private CA: PEM pasted in Administration instead of a file.
+- Compose files on `morphe777/classy:latest`; a precise version is for rolling back.
+- First password on a first-launch page, protected by a one-time code written in the container logs.
 
 ### Added
-- Liste des modèles installés dans Ollama pour choisir le modèle ; bouton « Send a test alert ».
-- Chaque run garde les réglages qui l'ont produit ; colonne Model dans Runs.
+- List of the models installed in Ollama to choose the model; "Send a test alert" button.
+- Each run keeps the settings that produced it; Model column in Runs.
 
 ## [0.1.0] - 2026-12-05
 ### Added
-- Run : index Kura, comparaison avec la base (nouvelles, modifiées, renommées, purgées), classement note par note, reprise implicite.
-- Classement par Ollama : sortie structurée, N passages votés au même prompt (cache de préfixe, D-24), découpage des notes longues, consigne anti-injection ; `num_ctx` 16384.
-- Matrice de décision M1-M6 ; écriture par `set_classification` (source classifier / human).
-- Interface web (anglais) : file de revue, désaccords, runs (Run now, Reclassify all), Administration ; connexion par mot de passe.
-- Planification cron avec reprise horaire et rattrapage ; alertes Telegram ; logs JSON + GELF sans contenu.
-- Outil d'évaluation `classy eval` (précision, matrice de confusion, temps, sous-classements, précision par niveau d'accord, part du prompt en cache).
-- Image Docker arm64, exemple de stack Docker, LaunchAgent Ollama.
+- Run: Kura index, comparison with the database (new, changed, renamed, purged), note-by-note classification, implicit resume.
+- Classification by Ollama: structured output, N passes voted on the same prompt (prefix cache), splitting of long notes, anti-injection instruction; `num_ctx` 16384.
+- Decision matrix M1-M6; written by `set_classification` (source classifier / human).
+- Web interface (English): review queue, disagreements, runs (Run now, Reclassify all), Administration; password login.
+- Cron schedule with hourly retry and catch-up; Telegram alerts; JSON + GELF logs without content.
+- Evaluation tool `classy eval` (accuracy, confusion matrix, time, under-classifications, accuracy per agreement level, share of the prompt from cache).
+- arm64 Docker image, example Docker stack, Ollama LaunchAgent.

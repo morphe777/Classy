@@ -1,4 +1,4 @@
-"""Decision matrix (spec "Matrice de décision", rules M1-M6; D-09, D-10, D-11). Pure function."""
+"""Decision matrix (spec: decision matrix, rules M1-M6; D-09, D-10, D-11). Pure function."""
 
 from __future__ import annotations
 

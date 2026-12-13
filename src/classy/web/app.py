@@ -35,8 +35,6 @@ ROOT = HERE.parents[2]
 IMAGES = next(p for p in (HERE / "images", ROOT / "images") if p.is_dir())
 # The built front: web/dist in the repository (dev), copied into the package when the wheel is built.
 DIST = next((p for p in (HERE / "dist", ROOT / "web" / "dist") if (p / "index.html").is_file()), None)
-THEME_COOKIE = "classy_theme"
-THEMES = ("light", "dark")
 MUTATIONS = {"POST", "PUT", "PATCH", "DELETE"}
 
 
@@ -145,23 +143,18 @@ def create_app(
         return error_response(ApiError(404, "not_found", "Unknown API route."))
 
     @app.get("/{rest:path}", include_in_schema=False, response_model=None)
-    def front(request: Request, rest: str) -> Response:
-        """The React front for every page path; the theme cookie sets data-theme before any script runs."""
+    def front(rest: str) -> Response:
+        """The built front, as is: its files, else index.html for every page path (the front routes)."""
         if DIST is None:
             return HTMLResponse("<p>Front not built: run <code>make web</code>.</p>", status_code=503)
         file = (DIST / rest).resolve()
         if rest and file.is_file() and file.is_relative_to(DIST.resolve()):
             return Response(file.read_bytes(), media_type=_media_type(file))
-        html = (DIST / "index.html").read_text(encoding="utf-8")
-        theme = request.cookies.get(THEME_COOKIE, "")
-        if theme in THEMES:
-            html = html.replace('<html lang="en">', f'<html lang="en" data-theme="{theme}">', 1)
-        return HTMLResponse(html)
+        return HTMLResponse((DIST / "index.html").read_text(encoding="utf-8"))
 
     return app
 
 
 def _media_type(file: Path) -> str:
-    return {".svg": "image/svg+xml", ".ico": "image/x-icon", ".png": "image/png", ".txt": "text/plain"}.get(
-        file.suffix, "application/octet-stream"
-    )
+    types = {".svg": "image/svg+xml", ".ico": "image/x-icon", ".png": "image/png", ".txt": "text/plain"}
+    return {**types, ".js": "text/javascript; charset=utf-8"}.get(file.suffix, "application/octet-stream")

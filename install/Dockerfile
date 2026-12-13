@@ -1,8 +1,8 @@
 # syntax=docker/dockerfile:1
 # Classy — image (web UI + scheduler). Build from the repository root:
 #   docker build -f install/Dockerfile -t classy:dev .
-# Bases pinned by digest (multi-arch index: arm64 for the Docker host, amd64 for dev). Python: same base as Kura;
-# Node (front build only, not in the final image): same line as Memento.
+# Bases pinned by digest (multi-arch index: arm64 for the Docker host, amd64 for dev).
+# Node: front build only, not in the final image.
 ARG PYTHON_IMAGE=python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 ARG NODE_IMAGE=node:24-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8
 
@@ -14,6 +14,7 @@ COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY web/index.html web/vite.config.ts web/tsconfig.json ./
 COPY web/src ./src
+COPY web/public ./public
 RUN pnpm build
 
 FROM ${PYTHON_IMAGE} AS build
@@ -42,9 +43,9 @@ LABEL org.opencontainers.image.title="classy" \
 RUN apt-get update \
  && apt-get install -y --no-install-recommends tini ca-certificates tzdata \
  && rm -rf /var/lib/apt/lists/* \
- && groupadd --system --gid 10001 classy \
- && useradd --system --uid 10001 --gid 10001 --no-create-home --home-dir /data --shell /usr/sbin/nologin classy \
- && mkdir -p /data /config && chown 10001:10001 /data && chmod 0700 /data
+ && groupadd --gid 1000 classy \
+ && useradd --uid 1000 --gid 1000 --no-create-home --home-dir /data --shell /usr/sbin/nologin classy \
+ && mkdir -p /data && chown 1000:1000 /data && chmod 0700 /data
 COPY --from=build /app/.venv /app/.venv
 ENV PATH=/app/.venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -52,7 +53,8 @@ ENV PATH=/app/.venv/bin:$PATH \
     CLASSY_DATA_DIR=/data \
     CLASSY_PORT=8080 \
     CLASSY_REVISION=${REVISION}
-USER 10001:10001
+# All persistent data in /data, mounted from a host folder owned by 1000:1000 (checked at startup).
+USER 1000:1000
 WORKDIR /data
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \

@@ -1,4 +1,4 @@
-"""What's new: the CHANGELOG cut into versions, escaped (skill: footer, clickable version)."""
+"""What's new: the CHANGELOG cut into versions (dev skill: footer, clickable version). Rendering: front (e2e)."""
 
 from __future__ import annotations
 
@@ -32,11 +32,10 @@ def test_versions_newest_first_without_unreleased():
     assert changelog.parse(TEXT, 1)[0].version == "1.2.0"
 
 
-def test_markup_is_escaped_and_formatted():
-    html = changelog.parse(TEXT, 1)[0].html
-    assert "<h4>Added</h4><ul><li>Footer with <strong>status</strong> and <code>code</code>.</li>" in html
-    assert "&lt;script&gt;" in html and "<script>" not in html
-    assert html.endswith("<h4>Fixed</h4><p>Plain paragraph.</p>")
+def test_text_keeps_its_markup_as_written():
+    text = changelog.parse(TEXT, 1)[0].text
+    assert text.startswith("### Added\n- Footer with **status** and `code`.\n- <script>alert(1)</script>")
+    assert text.endswith("### Fixed\nPlain paragraph.")  # React shows it as text: nothing runs
 
 
 def test_day_labels_in_the_user_zone_around_new_year():

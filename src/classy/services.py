@@ -5,11 +5,10 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime
-from zoneinfo import ZoneInfo
 
 from classy.alerts import AlertPort, NullAlerter, TelegramAlerter
 from classy.classifier import Classifier
-from classy.config import Settings, SettingsStore
+from classy.config import ZONE, Settings, SettingsStore
 from classy.kura import KuraClient, explain_failure
 from classy.llm import ModelInfo, OllamaClient
 from classy.runner import NotConfigured, RunConfig
@@ -29,7 +28,7 @@ class Services:
         return self.store.get()
 
     def now(self) -> datetime:
-        return datetime.now(ZoneInfo(self.settings().tz))
+        return datetime.now(ZONE)
 
     # -- clients ----------------------------------------------------------------------------
     def kura(self, s: Settings | None = None) -> KuraClient:

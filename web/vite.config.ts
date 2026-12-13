@@ -1,3 +1,5 @@
+import path from 'node:path';
+import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 
@@ -5,7 +7,8 @@ import { defineConfig } from 'vite';
 const api = `http://127.0.0.1:${process.env.CLASSY_PORT ?? '4580'}`;
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), tailwindcss()],
+  resolve: { alias: { '@': path.resolve(import.meta.dirname, './src') } },
   server: { host: '127.0.0.1', port: 4581, strictPort: true, proxy: { '/api': api, '/images': api } },
   build: { outDir: 'dist', sourcemap: false, assetsInlineLimit: 0 },
 });

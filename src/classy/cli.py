@@ -55,7 +55,7 @@ def build(boot: Boot) -> App:
         s.public_url,
         configure=services.run_config,
     )
-    scheduler = Scheduler(runner, db, s.enabled_crons, s.tz, ready=lambda: store.get().configured)
+    scheduler = Scheduler(runner, db, s.enabled_crons, ready=lambda: store.get().configured)
     return App(boot, db, store, services, runner, scheduler)
 
 
@@ -71,7 +71,7 @@ def cmd_serve(app: App) -> int:
     def saved(s: Settings) -> None:
         """Administration saved: logs and schedule now, the rest at the next run (D-26)."""
         logs.setup(s.log_level, s.gelf_host, s.gelf_port)
-        app.scheduler.reschedule(s.enabled_crons, s.tz)
+        app.scheduler.reschedule(s.enabled_crons)
 
     def next_run() -> str | None:
         n = app.scheduler.next_run()
@@ -142,6 +142,10 @@ def main(argv: list[str] | None = None) -> int:
         boot = config.boot()
     except config.ConfigError as e:
         print(f"Configuration error: {e}", file=sys.stderr)
+        return 2
+    problem = config.data_dir_problem(boot.data_dir)
+    if problem:  # dev skill: stop at once, with a clear message, rather than fail later
+        print(f"Startup error: {problem}", file=sys.stderr)
         return 2
     logs.setup()
     app = build(boot)

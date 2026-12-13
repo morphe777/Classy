@@ -9,7 +9,7 @@ import {
 } from '@tanstack/react-router';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import './styles.css';
+import './index.css';
 import { AppShell } from './components/shell.tsx';
 import { Failed, Loading } from './components/ui.tsx';
 import { ApiError, get } from './lib/api.ts';

@@ -1,15 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useFlash } from '../components/shell.tsx';
-import { Empty, Failed, Loading, PageHead } from '../components/ui.tsx';
+import { Button } from '../components/ui/button.tsx';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table.tsx';
+import { Empty, Failed, Loading, PageHead, Panel, State } from '../components/ui.tsx';
 import { get, message, post } from '../lib/api.ts';
 import type { Runs } from '../lib/types.ts';
 
-const TONE: Record<string, string> = {
+const TONE: Record<string, 'ok' | 'info' | 'warn'> = {
   success: 'ok',
   running: 'info',
   incomplete: 'warn',
   interrupted: 'warn',
 };
+const NUM = 'text-right tabular-nums';
 const STATUSES = ['ok', 'review', 'disagreement', 'error'];
 
 export function RunsPage() {
@@ -31,134 +34,110 @@ export function RunsPage() {
   const d = q.data;
   const busy = d.busy || start.isPending;
   const n = (v: number | undefined) => v ?? 0;
+  const two = (head: string, rows: [string, number][]) => (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead className="pl-5">{head}</TableHead>
+          <TableHead className={`pr-5 ${NUM}`}>Notes</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {rows.length ? (
+          rows.map(([name, count]) => (
+            <TableRow key={name}>
+              <TableCell className="pl-5">{name}</TableCell>
+              <TableCell className={`pr-5 ${NUM}`}>{count}</TableCell>
+            </TableRow>
+          ))
+        ) : (
+          <TableRow>
+            <TableCell colSpan={2} className="py-6 text-center text-muted-foreground">
+              —
+            </TableCell>
+          </TableRow>
+        )}
+      </TableBody>
+    </Table>
+  );
   return (
     <>
       <PageHead title="Runs" meta={`Next scheduled run: ${d.next_run ?? 'none (no schedule enabled)'}`}>
-        <button
-          type="button"
-          className="secondary"
-          disabled={busy}
-          onClick={() => start.mutate('reclassify_all')}
-        >
+        <Button variant="outline" disabled={busy} onClick={() => start.mutate('reclassify_all')}>
           Reclassify all
-        </button>
-        <button type="button" disabled={busy} onClick={() => start.mutate('manual')}>
+        </Button>
+        <Button disabled={busy} onClick={() => start.mutate('manual')}>
           Run now
-        </button>
+        </Button>
       </PageHead>
 
-      <section className="grid">
-        <div className="card flush">
-          <div className="card-head">
-            <h2>Notes by status</h2>
-          </div>
-          <table>
-            <thead>
-              <tr>
-                <th>Status</th>
-                <th className="num">Notes</th>
-              </tr>
-            </thead>
-            <tbody>
-              {STATUSES.map((s) => (
-                <tr key={s}>
-                  <td>{s}</td>
-                  <td className="num">{d.counts[s] ?? 0}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <div className="card flush">
-          <div className="card-head">
-            <h2>Notes by category in Kura</h2>
-          </div>
-          <table>
-            <thead>
-              <tr>
-                <th>Category</th>
-                <th className="num">Notes</th>
-              </tr>
-            </thead>
-            <tbody>
-              {Object.keys(d.categories).length ? (
-                Object.entries(d.categories)
-                  .sort(([a], [b]) => a.localeCompare(b))
-                  .map(([name, count]) => (
-                    <tr key={name}>
-                      <td>{name}</td>
-                      <td className="num">{count}</td>
-                    </tr>
-                  ))
-              ) : (
-                <tr>
-                  <td className="empty" colSpan={2}>
-                    —
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+      <section className="grid gap-6 md:grid-cols-2">
+        <Panel title="Notes by status">
+          {two(
+            'Status',
+            STATUSES.map((s) => [s, d.counts[s] ?? 0]),
+          )}
+        </Panel>
+        <Panel title="Notes by category in Kura">
+          {two(
+            'Category',
+            Object.entries(d.categories).sort(([a], [b]) => a.localeCompare(b)),
+          )}
+        </Panel>
       </section>
 
-      <section className="card flush">
-        <div className="card-head">
-          <h2>History</h2>
-        </div>
+      <Panel title="History">
         {d.runs.length ? (
-          <div className="scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th className="num">#</th>
-                  <th>Kind</th>
-                  <th>Started</th>
-                  <th>Status</th>
-                  <th>Model</th>
-                  <th className="num">Classified</th>
-                  <th className="num">Written</th>
-                  <th className="num">Review</th>
-                  <th className="num">Errors</th>
-                  <th className="num opt">Renamed</th>
-                  <th className="num opt">Purged</th>
-                  <th className="num">Duration</th>
-                  <th>Error</th>
-                </tr>
-              </thead>
-              <tbody>
-                {d.runs.map((r) => (
-                  <tr key={r.id}>
-                    <td className="num">{r.id}</td>
-                    <td className="nowrap">{r.kind.replace('_', ' ')}</td>
-                    <td>
-                      <time>{r.started}</time>
-                    </td>
-                    <td>
-                      <span className={`tag ${TONE[r.status] ?? 'err'}`}>{r.status}</span>
-                    </td>
-                    <td className="nowrap">{r.model}</td>
-                    <td className="num">
-                      {n(r.stats.done)} / {n(r.stats.to_classify)}
-                    </td>
-                    <td className="num">{n(r.stats.written)}</td>
-                    <td className="num">{n(r.stats.review) + n(r.stats.disagreement)}</td>
-                    <td className="num">{n(r.stats.errors)}</td>
-                    <td className="num opt">{n(r.stats.renamed)}</td>
-                    <td className="num opt">{n(r.stats.purged)}</td>
-                    <td className="num">
-                      {r.stats.duration_s !== undefined ? `${r.stats.duration_s} s` : ''}
-                    </td>
-                    <td>{r.error ?? ''}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className={`pl-5 ${NUM}`}>#</TableHead>
+                <TableHead>Kind</TableHead>
+                <TableHead>Started</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead>Model</TableHead>
+                <TableHead className={NUM}>Classified</TableHead>
+                <TableHead className={NUM}>Written</TableHead>
+                <TableHead className={NUM}>Review</TableHead>
+                <TableHead className={NUM}>Errors</TableHead>
+                <TableHead className={NUM}>Renamed</TableHead>
+                <TableHead className={NUM}>Purged</TableHead>
+                <TableHead className={NUM}>Duration</TableHead>
+                <TableHead className="pr-5">Error</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {d.runs.map((r) => (
+                <TableRow key={r.id}>
+                  <TableCell className={`pl-5 ${NUM}`}>{r.id}</TableCell>
+                  <TableCell>{r.kind.replace('_', ' ')}</TableCell>
+                  <TableCell>
+                    <time>{r.started}</time>
+                  </TableCell>
+                  <TableCell>
+                    <State tone={TONE[r.status] ?? 'err'}>{r.status}</State>
+                  </TableCell>
+                  <TableCell>{r.model}</TableCell>
+                  <TableCell className={NUM}>
+                    {n(r.stats.done)} / {n(r.stats.to_classify)}
+                  </TableCell>
+                  <TableCell className={NUM}>{n(r.stats.written)}</TableCell>
+                  <TableCell className={NUM}>{n(r.stats.review) + n(r.stats.disagreement)}</TableCell>
+                  <TableCell className={NUM}>{n(r.stats.errors)}</TableCell>
+                  <TableCell className={NUM}>{n(r.stats.renamed)}</TableCell>
+                  <TableCell className={NUM}>{n(r.stats.purged)}</TableCell>
+                  <TableCell className={NUM}>
+                    {r.stats.duration_s !== undefined ? `${r.stats.duration_s} s` : ''}
+                  </TableCell>
+                  <TableCell className="pr-5 whitespace-normal">{r.error ?? ''}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
         ) : (
           <Empty title="No run yet">Start one with “Run now”, or wait for the next scheduled run.</Empty>
         )}
-      </section>
+      </Panel>
     </>
   );
 }

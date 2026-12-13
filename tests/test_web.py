@@ -329,7 +329,7 @@ def test_footer_whats_new_from_the_shipped_changelog(env):
     login(client)
     data = client.get(f"{API}/changelog").json()
     assert data["versions"][0]["version"] == __version__  # the running version has its notes
-    assert 1 <= len(data["versions"]) <= 5 and "<h4>" in data["versions"][0]["html"]
+    assert 1 <= len(data["versions"]) <= 5 and "### " in data["versions"][0]["text"]
     assert data["history_url"].endswith("/CHANGELOG.md")
 
 
@@ -408,28 +408,18 @@ def test_u8_test_alert_uses_the_form_values_and_saves_nothing(env, status):
     assert r.status_code == 502 and "RuntimeError" in r.json()["message"]
 
 
-def test_u3_every_setting_and_group_has_formatted_help(env):
+def test_u3_every_setting_and_group_has_help_as_plain_text(env):
+    """D-33: the API gives the help as written (light markup); the front renders it (formatting: e2e)."""
     from classy.config import FIELDS, GROUPS
-    from classy.web.help import HELP, INTRO, render
+    from classy.web.help import HELP, INTRO
 
     assert {f.name for f in FIELDS} | {f"group:{g}" for g in GROUPS} == set(HELP) and set(INTRO) == set(GROUPS)
-    html = str(render("schedules"))
-    assert '<span class="li"><code>0 3 * * *</code> = every day at 03:00</span>' in html
-    assert "<strong>10</strong>" in html and "<em>" in html
     client, *_ = env
     login(client)
     data = client.get(f"{API}/settings").json()
     assert all(f["help"] for f in data["fields"]) and all(g["help"] and g["intro"] for g in data["groups"])
-
-
-def test_u3_help_escapes_html():
-    from classy.web import help as h
-
-    h.HELP["__t"] = "<b>x</b> **y**"
-    try:
-        assert str(h.render("__t")) == '<span class="p">&lt;b&gt;x&lt;/b&gt; <strong>y</strong></span>'
-    finally:
-        del h.HELP["__t"]
+    sched = next(f["help"] for f in data["fields"] if f["name"] == "schedules")
+    assert "- `0 3 * * *` = every day at 03:00" in sched and "<" not in sched  # markup, no HTML
 
 
 def test_u5_no_model_list_when_ollama_is_silent(env, status):
@@ -464,7 +454,8 @@ def test_h1_home_tiles_link_to_their_pages(env):
     assert data["categories"] and data["agreement"]
 
 
-def test_front_is_served_for_every_page_with_the_theme(env):
+def test_front_is_served_as_built_for_every_page(env):
+    """D-33: the back serves the built front as is; the theme lives in the front (public/theme.js)."""
     from classy.web import app as webapp
 
     if webapp.DIST is None:
@@ -473,11 +464,10 @@ def test_front_is_served_for_every_page_with_the_theme(env):
     for path in ("/", "/review", "/admin", "/login"):
         r = client.get(path)
         assert r.status_code == 200 and '<div id="root"></div>' in r.text, path
-    assert '<html lang="en">' in client.get("/").text  # auto: follows the system
-    client.cookies.set("classy_theme", "dark")
-    assert '<html lang="en" data-theme="dark">' in client.get("/").text
-    client.cookies.set("classy_theme", '"><script>')
-    assert "data-theme" not in client.get("/").text
+    client.cookies.set("classy_theme", "dark")  # the former server-side theme cookie changes nothing
+    assert client.get("/").text == (webapp.DIST / "index.html").read_text(encoding="utf-8")
+    r = client.get("/theme.js")  # runs before the first paint, before login too
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/javascript")
     asset = re.search(r'src="(/assets/[^"]+\.js)"', client.get("/").text).group(1)
     r = client.get(asset)
     assert r.status_code == 200 and "immutable" in r.headers["cache-control"]
