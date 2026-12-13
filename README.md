@@ -114,13 +114,13 @@ Only environment variables, read at startup: `CLASSY_DATA_DIR` (`/data`), `CLASS
 ## Deploy
 
 - **Image**: `morphe777/classy:latest` (Docker Hub, arm64), also tagged by version to roll back.
-- **Stack**: example in `install/docker-compose.yml`, variable in `install/stack.env.example`
-  (`CLASSY_BIND_IP`).
-- **Data**: everything Classy keeps is in `/data`, mounted from a host folder (`./data`). The container
-  runs as `1000:1000`: the folder must belong to that user. Otherwise Classy stops at startup and says so
-  in its logs.
+- **Stack**: example in `install/docker-compose.yml`, variables in `install/stack.env.example`
+  (`CLASSY_BIND_IP`, `CLASSY_DATA_HOST_DIR`).
+- **Data**: everything Classy keeps is in `/data`, mounted from the host folder `CLASSY_DATA_HOST_DIR`. The container
+  runs as the stack's `user:` (`1000:1000` in the example): set it to the folder's owner on the host
+  (`id -u`, `id -g`). If Classy cannot write there, it stops at startup and says which `chown` to run.
 
-1. Create the folder: `mkdir -p data && sudo chown 1000:1000 data`, then start the stack with its variable.
+1. Create the folder, set `user:` to its owner, then start the stack with its two variables.
 2. **Password, at first launch**: in the container logs, copy the code of the `first launch` line
    (`setup_code`), open Classy, enter the code and the password. The code works once; it changes at each
    restart as long as no password exists.

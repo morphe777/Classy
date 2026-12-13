@@ -257,13 +257,23 @@ def test_d26_form_parses_and_validates():
 
 
 def test_data_dir_must_be_writable_else_a_clear_stop(tmp_path, monkeypatch, capsys):
-    """Dev skill: at startup Classy checks it can write in /data; otherwise it stops with UID and owner."""
+    """Dev skill: at startup Classy checks it can write in /data; otherwise it stops with its user and the owner.
+    D-37: any user works (the stack's user: is the host folder's owner); the fix names the user Classy runs as."""
+    import os
+
     from classy import cli
 
     assert config.data_dir_problem(str(tmp_path)) is None and not list(tmp_path.iterdir())  # probe removed
     missing = tmp_path / "nope"
     msg = config.data_dir_problem(str(missing))
-    assert msg and "expected 1000:1000" in msg and "missing" in msg and "chown -R 1000:1000" in msg
+    me = f"{os.getuid()}:{os.getgid()}"
+    assert (
+        msg
+        and f"runs as {me}" in msg
+        and "missing" in msg
+        and f"chown -R {me}" in msg
+        and "1000" not in msg.replace(me, "")
+    )
     monkeypatch.setenv("CLASSY_DATA_DIR", str(missing))
     assert cli.main(["serve"]) == 2
     assert "Startup error:" in capsys.readouterr().err
@@ -525,5 +535,5 @@ def test_image_and_stack_run_as_1000_with_data_in_a_host_folder():
     dockerfile = (root / "Dockerfile").read_text()
     compose = (root / "docker-compose.yml").read_text()
     assert "USER 1000:1000" in dockerfile and "HEALTHCHECK" in dockerfile and "/healthz" in dockerfile
-    assert 'user: "1000:1000"' in compose and "- ./data:/data" in compose
+    assert 'user: "1000:1000"' in compose and "- ${CLASSY_DATA_HOST_DIR}:/data" in compose
     assert "morphe777/classy:latest" in compose and "\nvolumes:" not in compose  # no named volume

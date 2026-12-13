@@ -42,9 +42,6 @@ class Boot:
         return Path(self.data_dir) / "classy.db"
 
 
-APP_UID_GID = "1000:1000"  # dev skill: the image runs as this user; the host folder of /data belongs to it
-
-
 def data_dir_problem(data_dir: str) -> str | None:
     """None when the process can write in the data folder; otherwise a message for the container logs."""
     d = Path(data_dir)
@@ -61,8 +58,9 @@ def data_dir_problem(data_dir: str) -> str | None:
     except OSError:
         owner = "missing"
     return (
-        f"{data_dir} is not writable: Classy runs as {os.getuid()}:{os.getgid()} (expected {APP_UID_GID}) "
-        f"and the folder is {owner}. On the host: chown -R {APP_UID_GID} <host folder mounted on {data_dir}>."
+        f"{data_dir} is not writable: Classy runs as {os.getuid()}:{os.getgid()} and the folder is {owner}. "
+        f"On the host: chown -R {os.getuid()}:{os.getgid()} <host folder mounted on {data_dir}>, "
+        f"or set the stack's user: to the folder's owner."
     )
 
 

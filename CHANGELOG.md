@@ -4,6 +4,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [Sem
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-13
+### Fixed
+- Startup check of `/data`: any user works (set the stack's `user:` to the owner of the host folder); the message no longer asks for 1000:1000 and gives the `chown` for the user Classy runs as.
+
+### Changed
+- Example stack: the host folder of `/data` is the stack variable `CLASSY_DATA_HOST_DIR` (it replaces `CLASSY_CONFIG_DIR`).
+
 ## [2.0.0] - 2026-12-13
 ### Changed
 - **Host migration needed**: all data is now in `/data`, mounted from a host folder (`./data:/data`) instead of a named Docker volume, and the container runs as `1000:1000`. Copy the old volume into the folder and give it to `1000:1000` (see README › Deploy). The `/config` mount is gone: put the evaluation reference in `/data`.
