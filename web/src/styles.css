@@ -317,6 +317,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; } ul.plain li + li { margin-
    Survol (souris) ou focus (clavier, toucher sur iPad). Texte : classy/web/help.py. */
 .lbl, legend, th, label.check { position: relative; }
 .lbl { display: inline-flex; align-items: center; gap: 6px; }
+.field > .lbl { justify-self: start; }
 button.info {
   position: relative; display: inline-grid; place-items: center; flex: none;
   width: 18px; height: 18px; min-height: 0; padding: 0; margin: 0 0 0 4px; vertical-align: middle;
@@ -343,6 +344,7 @@ button.info:hover, button.info:focus-visible { background: var(--accent-soft); c
 /* Bord droit : la bulle s'ouvre vers la gauche. */
 .form-grid > :nth-last-child(-n+2) .tip, .pair > :last-child .tip, th:nth-last-child(-n+2) .tip,
 .cat-card .row2 > :last-child .tip, .tip.left { left: auto; right: 0; }
+.form-grid > .field.wide .tip { left: 0; right: auto; } /* a full-width field has room on the right */
 .tip.right { left: 0; right: auto; }
 
 /* -- 0.7 : page Administration (Réglages / Compte) -----------------------------------------
@@ -370,7 +372,7 @@ button.info:hover, button.info:focus-visible { background: var(--accent-soft); c
 @media (min-width: 640px) { .form-grid.four { grid-template-columns: repeat(2, 1fr); } }
 @media (min-width: 1100px) { .form-grid.four { grid-template-columns: 2fr 1fr 1fr 1fr; } }
 .savebar { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; justify-content: flex-end; gap: var(--s-4);
-  margin: 0; padding: var(--s-3) var(--s-5); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg);
+  margin: var(--s-5) 0 0; padding: var(--s-3) var(--s-5); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg);
   box-shadow: 0 -4px 16px rgb(0 0 0 / .08); }
 .savebar.dirty { border-color: var(--accent); }
 .savebar.dirty [data-dirty-msg] { color: var(--accent); font-weight: 600; }
@@ -413,9 +415,17 @@ a.kpi:hover { border-color: var(--accent); color: var(--fg); }
 .set-head h2 .tag { margin-left: var(--s-1); }
 details.fold > summary { margin: 0; }
 details.fold[open] > summary { margin-bottom: var(--s-4); }
-.schedules { display: grid; gap: var(--s-2) var(--s-4); grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
-.schedule { display: flex; gap: var(--s-2); align-items: center; }
-.schedule input:not([type=checkbox]) { flex: 1; font-family: var(--mono); }
+/* Schedules: one cron per line, read back in plain English. */
+table.schedules { table-layout: fixed; }
+table.schedules th, table.schedules td { padding: 6px 12px 6px 0; vertical-align: middle; }
+table.schedules tbody tr:last-child td { border-bottom: 0; }
+table.schedules .on { width: 44px; text-align: center; }
+table.schedules .on input { margin: 0; vertical-align: middle; }
+table.schedules .cron { width: 220px; }
+table.schedules .cron input { width: 100%; font-family: var(--mono); }
+table.schedules .meaning { color: var(--fg); overflow-wrap: anywhere; }
+table.schedules tr.off .meaning { color: var(--muted); }
+table.schedules .bad { color: var(--danger); }
 .form-grid.settings { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); align-items: start; }
 .form-grid.settings > .wide { grid-column: 1 / -1; }
 .form-grid > .action { display: flex; align-items: end; align-self: stretch; margin: 0 0 var(--s-4); }

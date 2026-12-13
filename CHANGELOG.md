@@ -4,6 +4,15 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [Sem
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-13
+### Added
+- Administration › Schedule : les crons en tableau (actif, cron, signification) ; la colonne « Meaning » lit chaque cron en clair (bibliothèque cronstrue) et signale un cron invalide avant l'enregistrement.
+
+### Fixed
+- La bulle d'aide d'un champ s'ouvre à côté de son « i », et non à l'autre bout de la ligne.
+- La barre « Save » vient en dernier, après « Kura categories », avec l'espace habituel au-dessus.
+- Vider un cron au milieu de la liste ne crée plus deux lignes vides.
+
 ## [1.0.0] - 2026-12-12
 ### Changed
 - **Front séparé du back** (D-31), sur le modèle de Memento : API JSON `/api/v1` (décrite en OpenAPI) et front React (Vite, TanStack Router et Query) dans `web/`. Une seule image, un seul port : rien ne change pour le déploiement.

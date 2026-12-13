@@ -85,11 +85,11 @@ def serve(app, kura, runner):
     t.join(5)
 
 
-def shot(page, name: str) -> None:
+def shot(page, name: str, full_page: bool = True) -> None:
     d = os.environ.get("CLASSY_SCREENSHOTS")
     if d:
         Path(d).mkdir(parents=True, exist_ok=True)
-        page.screenshot(path=str(Path(d) / f"{name}.png"), full_page=True)
+        page.screenshot(path=str(Path(d) / f"{name}.png"), full_page=full_page)
 
 
 def test_review_journey(server, page):
@@ -200,12 +200,28 @@ def test_first_launch_setup_then_settings(first_launch, page):
     page.fill("#kura_token", "kura_e2e_token")
     page.fill("#model", "qwen3.5:9b")
     page.check("input[name=shuffle_categories]")
+    # Schedules read back in plain English; a typo is flagged before saving.
+    rows = page.locator("table.schedules tbody tr")
+    assert "At 03:00" in rows.nth(0).locator(".meaning").inner_text()
+    page.fill("[aria-label='New cron']", "*/30 * * * *")
+    assert rows.nth(1).locator(".meaning").inner_text() == "Every 30 minutes, every hour, every day"
+    page.fill("[aria-label='New cron']", "0 25 * * *")
+    assert rows.nth(2).locator(".meaning").inner_text() == "Not a valid cron"
+    rows.nth(2).locator(".cron input").fill("")  # an emptied line is dropped
+    assert rows.count() == 3
+    # The save bar comes last, after the categories card.
+    assert page.evaluate("document.querySelector('#s-categories').nextElementSibling.classList.contains('savebar')")
     assert page.locator(".savebar.dirty").count() == 1  # unsaved changes are shown
     page.click(".savebar button:has-text('Save')")
     assert page.locator("[role=status]").inner_text().startswith("Settings saved")
     s = store.get()
     assert (s.kura_token, s.model, s.shuffle_categories) == ("kura_e2e_token", "qwen3.5:9b", True)
+    assert [x.cron for x in s.schedules] == ["0 3 * * *", "*/30 * * * *"]
     assert page.locator("text=kura_e2e_token").count() == 0  # a secret is never shown again
     shot(page, "admin-settings")
+    page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+    shot(page, "admin-bottom", full_page=False)  # sticky save bar, as seen at the end of the page
+    page.hover("table.schedules >> xpath=.. >> .info")
+    shot(page, "admin-schedule-help", full_page=False)
     page.set_viewport_size({"width": 375, "height": 800})
     assert page.evaluate("document.documentElement.scrollWidth") <= 375

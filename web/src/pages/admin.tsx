@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import cronstrue from 'cronstrue';
 import { type FormEvent, useEffect, useState } from 'react';
 import { useFlash } from '../components/shell.tsx';
 import { Empty, Failed, Info, Lbl, Loading, PageHead } from '../components/ui.tsx';
@@ -10,6 +11,25 @@ type Values = Record<string, Value>;
 const fmt = (n: number) => n.toLocaleString('en').replace(/,/g, ' ');
 
 // Schedules: the saved ones, then one empty line to add another (the server skips empty crons).
+// Plain-English reading of a cron, for checking at a glance; the server stays the judge of validity.
+// Only 5-field crons are described: a 6th field means seconds-last here but seconds-first in the describer.
+const meaning = (x: Schedule) => {
+  const cron = x.cron.trim();
+  if (!cron) return '';
+  if (cron.split(/\s+/).length !== 5) return <span className="bad">Not a 5-field cron</span>;
+  try {
+    const text = cronstrue.toString(cron, { use24HourTimeFormat: true, verbose: true });
+    return x.enabled ? text : `${text} (off)`;
+  } catch {
+    return <span className="bad">Not a valid cron</span>;
+  }
+};
+// Empty lines at the end are folded into the single blank line; one emptied in the middle stays until saved.
+const trimEnd = (s: Schedule[]) => {
+  let n = s.length;
+  while (n && !s[n - 1].cron.trim()) n--;
+  return s.slice(0, n);
+};
 const withBlank = (s: Schedule[], max: number) => (s.length < max ? [...s, { cron: '', enabled: true }] : s);
 
 function Status({ ok, label, meta }: { ok: boolean | null; label: string; meta?: string | null }) {
@@ -104,37 +124,45 @@ function AdminForm({ data }: { data: SettingsData }) {
       const rows = v as Schedule[];
       const setRow = (i: number, patch: Partial<Schedule>) => {
         const next = rows.map((x, j) => (j === i ? { ...x, ...patch } : x));
-        set(
-          f.name,
-          withBlank(
-            next.filter((x, j) => x.cron || j === next.length - 1),
-            data.max_schedules,
-          ),
-        );
+        set(f.name, withBlank(trimEnd(next), data.max_schedules));
       };
       return (
         <div className="field wide" key={f.name}>
           <Lbl text={f.label} help={f.help} />
-          <div className="schedules">
-            {rows.map((x, i) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: rows are positional, like the cron list
-              <div className="schedule" key={i}>
-                <input
-                  type="checkbox"
-                  aria-label={x.cron ? `Enabled: ${x.cron}` : 'Enabled: new schedule'}
-                  checked={x.enabled}
-                  onChange={(e) => setRow(i, { enabled: e.target.checked })}
-                />
-                <input
-                  aria-label={x.cron ? 'Cron' : 'New cron'}
-                  placeholder="Add: e.g. 0 13 * * 1-5"
-                  spellCheck={false}
-                  value={x.cron}
-                  onChange={(e) => setRow(i, { cron: e.target.value })}
-                />
-              </div>
-            ))}
-          </div>
+          <table className="schedules">
+            <thead>
+              <tr>
+                <th className="on">On</th>
+                <th className="cron">Cron</th>
+                <th>Meaning</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((x, i) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: rows are positional, like the cron list
+                <tr key={i} className={x.enabled ? undefined : 'off'}>
+                  <td className="on">
+                    <input
+                      type="checkbox"
+                      aria-label={x.cron ? `Enabled: ${x.cron}` : 'Enabled: new schedule'}
+                      checked={x.enabled}
+                      onChange={(e) => setRow(i, { enabled: e.target.checked })}
+                    />
+                  </td>
+                  <td className="cron">
+                    <input
+                      aria-label={x.cron ? 'Cron' : 'New cron'}
+                      placeholder="Add: e.g. 0 13 * * 1-5"
+                      spellCheck={false}
+                      value={x.cron}
+                      onChange={(e) => setRow(i, { cron: e.target.value })}
+                    />
+                  </td>
+                  <td className="meaning">{meaning(x)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       );
     }
@@ -334,6 +362,42 @@ function AdminForm({ data }: { data: SettingsData }) {
                 </section>
               );
             })}
+            <section className="card flush" id="s-categories">
+              <div className="card-head">
+                <div>
+                  <h2>Kura categories</h2>
+                  <p className="meta">As of the last run.</p>
+                </div>
+              </div>
+              {data.categories.length ? (
+                <div className="scroll">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Name</th>
+                        <th>Label</th>
+                        <th className="num">Level</th>
+                        <th>Replaced by</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.categories.map((c) => (
+                        <tr key={c.name}>
+                          <td className="cell-main">{c.name}</td>
+                          <td>{c.label}</td>
+                          <td className="num">
+                            {c.level} · {c.level_label}
+                          </td>
+                          <td>{c.replaced_by ?? ''}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <Empty title="No run yet">Categories are read from Kura at each run.</Empty>
+              )}
+            </section>
             <div className={`savebar${dirty ? ' dirty' : ''}`}>
               <span className="meta">{dirty ? 'Unsaved changes.' : 'No change.'}</span>
               <button type="submit" disabled={save.isPending}>
@@ -341,43 +405,6 @@ function AdminForm({ data }: { data: SettingsData }) {
               </button>
             </div>
           </form>
-
-          <section className="card flush" id="s-categories">
-            <div className="card-head">
-              <div>
-                <h2>Kura categories</h2>
-                <p className="meta">As of the last run.</p>
-              </div>
-            </div>
-            {data.categories.length ? (
-              <div className="scroll">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Name</th>
-                      <th>Label</th>
-                      <th className="num">Level</th>
-                      <th>Replaced by</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.categories.map((c) => (
-                      <tr key={c.name}>
-                        <td className="cell-main">{c.name}</td>
-                        <td>{c.label}</td>
-                        <td className="num">
-                          {c.level} · {c.level_label}
-                        </td>
-                        <td>{c.replaced_by ?? ''}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <Empty title="No run yet">Categories are read from Kura at each run.</Empty>
-            )}
-          </section>
         </div>
       </div>
     </>
