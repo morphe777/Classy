@@ -4,6 +4,7 @@ import { createContext, type ReactNode, useContext, useEffect, useRef, useState 
 import { get, post } from '../lib/api.ts';
 import { currentTheme, GLYPH, nextTheme, type Theme } from '../lib/theme.ts';
 import type { Overview } from '../lib/types.ts';
+import { AppFooter } from './footer.tsx';
 
 export interface Flash {
   kind: 'ok' | 'err' | 'info';
@@ -45,7 +46,7 @@ const NAV: [string, string, (c: Record<string, number>) => number | null][] = [
   ['/admin', 'Administration', () => null],
 ];
 
-export function AppShell({ version, children }: { version: string; children: ReactNode }) {
+export function AppShell({ children }: { children: ReactNode }) {
   const qc = useQueryClient();
   const overview = useOverview();
   const [flash, setFlash] = useState<Flash | null>(null);
@@ -113,7 +114,7 @@ export function AppShell({ version, children }: { version: string; children: Rea
         )}
         {children}
       </main>
-      <footer>Classy {version}</footer>
+      <AppFooter overview={overview.data} />
     </FlashContext.Provider>
   );
 }

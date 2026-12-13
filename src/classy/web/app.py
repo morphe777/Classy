@@ -49,12 +49,14 @@ class Route:
 
 ROUTES: tuple[Route, ...] = (
     Route("GET", "/healthz", "public"),
-    Route("GET", "/api/v1/openapi.json", "public"),
+    Route("GET", "/api/v1/openapi.json", "session"),  # it carries the version: none before login
     Route("GET", "/api/v1/session", "public"),
     Route("POST", "/api/v1/session/setup", "public"),
     Route("POST", "/api/v1/session/login", "public"),
     Route("POST", "/api/v1/session/logout", "session"),
     Route("GET", "/api/v1/overview", "session"),
+    Route("GET", "/api/v1/about", "session"),
+    Route("GET", "/api/v1/changelog", "session"),
     Route("GET", "/api/v1/home", "session"),
     Route("GET", "/api/v1/notes", "session"),
     Route("POST", "/api/v1/notes/classify", "session"),
@@ -136,7 +138,7 @@ def create_app(
 
     @app.get("/healthz")
     def healthz() -> JSONResponse:
-        return JSONResponse({"status": "ok", "version": __version__})
+        return JSONResponse({"status": "ok"})  # no version before login (skill: footer)
 
     @app.get("/api/{rest:path}", include_in_schema=False)
     def api_unknown(rest: str) -> JSONResponse:

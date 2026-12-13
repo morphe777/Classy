@@ -144,7 +144,7 @@ _BOLD = re.compile(r"\*\*([^*]+)\*\*")
 _ITALIC = re.compile(r"\*([^*]+)\*")
 
 
-def _inline(text: str) -> str:
+def inline(text: str) -> str:
     """`code` first (its content stays as is, e.g. a cron's stars), then **bold** and *italic*."""
     out = []
     for i, piece in enumerate(text.split("`")):
@@ -164,7 +164,7 @@ def render(key: str) -> Markup:
         if not line:
             continue
         if line.startswith("- "):
-            parts.append(f'<span class="li">{_inline(line[2:])}</span>')
+            parts.append(f'<span class="li">{inline(line[2:])}</span>')
         else:
-            parts.append(f'<span class="p">{_inline(line)}</span>')
-    return Markup("".join(parts))  # noqa: S704 - every piece was escaped by _inline
+            parts.append(f'<span class="p">{inline(line)}</span>')
+    return Markup("".join(parts))  # noqa: S704 - every piece was escaped by inline

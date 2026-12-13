@@ -163,7 +163,7 @@ Architecture (D-31), sur le modèle de Memento : **le front ne parle qu'à l'API
 
 | Partie | Où | Techno |
 |---|---|---|
-| Back : moteur, planificateur, API JSON `/api/v1` (décrite en OpenAPI : `/api/v1/openapi.json`) | `src/classy` | Python 3.12, FastAPI |
+| Back : moteur, planificateur, API JSON `/api/v1` (décrite en OpenAPI : `/api/v1/openapi.json`, après connexion) | `src/classy` | Python 3.12, FastAPI |
 | Front : les pages | `web/` | React 19, Vite, TanStack Router et Query, CSS de Kura (couleur de Classy) |
 
 Une seule image : le front est construit pendant la création de l'image, puis servi par le même processus.

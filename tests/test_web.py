@@ -276,6 +276,7 @@ def test_overview_follows_a_run(env):
     client, db, kura, runner = env
     login(client)
     data = client.get(f"{API}/overview").json()
+    data.pop("footer")  # its own tests below
     assert data == {"counts": {}, "configured": True, "busy": False, "run": None}
 
 
@@ -294,7 +295,42 @@ def test_admin_shows_versions_and_hides_secrets(env):
     assert data["kura"] == {"version": "0.6.0", "cause": None} and data["ollama"]["version"] is None
     assert "kura_secret_token" not in r.text and data["secrets_set"]["kura_token"] is True
     assert {"name": "qwen3.5:9b", "label": "qwen3.5:9b — 9.7B · Q4_K_M · 6.6 GB"} in data["ollama"]["models"]  # U5
-    assert client.get(f"{API}/session").json()["version"] == __version__
+
+
+# -- footer (skill: footer of web admins) ---------------------------------------------------------
+def test_footer_no_version_before_login(env):
+    client, *_ = env
+    assert "version" not in client.get(f"{API}/session").json()
+    assert client.get("/healthz").json() == {"status": "ok"}
+    for path in ("/about", "/changelog", "/openapi.json"):
+        assert client.get(f"{API}{path}").status_code == 401, path
+
+
+def test_footer_version_and_commit_written_at_build(env, monkeypatch):
+    client, *_ = env
+    login(client)
+    assert client.get(f"{API}/about").json() == {"version": __version__, "commit": "dev"}
+    monkeypatch.setenv("CLASSY_REVISION", "916dbe9")
+    assert client.get(f"{API}/about").json()["commit"] == "916dbe9"
+
+
+def test_footer_last_and_next_run_in_the_user_zone(env):
+    """The clock is 31 Dec 23:30 in Paris: the next run on 1 Jan is "tomorrow", not a UTC day."""
+    client, _, _, runner = env
+    login(client)
+    assert client.get(f"{API}/overview").json()["footer"] == {"last_run": None, "next_run": "tomorrow 03:00"}
+    runner.run("manual")
+    last = client.get(f"{API}/overview").json()["footer"]["last_run"]
+    assert (last["status"], last["when"]) == ("success", "today 23:30")
+
+
+def test_footer_whats_new_from_the_shipped_changelog(env):
+    client, *_ = env
+    login(client)
+    data = client.get(f"{API}/changelog").json()
+    assert data["versions"][0]["version"] == __version__  # the running version has its notes
+    assert 1 <= len(data["versions"]) <= 5 and "<h4>" in data["versions"][0]["html"]
+    assert data["history_url"].endswith("/CHANGELOG.md")
 
 
 def test_d26_admin_saves_settings_for_the_next_run(env, saved):
@@ -457,5 +493,6 @@ def test_icons_are_served_without_login(env):
 
 def test_openapi_describes_the_api(env):
     client, *_ = env
+    login(client)
     paths = client.get(f"{API}/openapi.json").json()["paths"]
     assert {r.path for r in ROUTES if r.path.startswith(API)} - {f"{API}/openapi.json"} <= set(paths)

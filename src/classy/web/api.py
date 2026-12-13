@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import secrets
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
@@ -22,7 +23,7 @@ from classy.domain.categories import Catalog
 from classy.kura import KuraError
 from classy.llm import ModelInfo
 from classy.runner import NotConfigured, RunBusy, Runner
-from classy.web import auth, home
+from classy.web import auth, changelog, home
 from classy.web import help as helptext
 
 log = logging.getLogger("classy.web")
@@ -37,6 +38,13 @@ MOTIVE_TEXT = {
 }
 NOTE_STATUSES = ("review", "disagreement", "error")
 RUN_KINDS = ("manual", "reclassify_all")
+
+
+def revision() -> str:
+    """Short commit, set in the image at build time (CLASSY_REVISION); "dev" otherwise. Never read from Git."""
+    return os.environ.get("CLASSY_REVISION") or "dev"
+
+
 PAUSE_S = 1.0  # after a wrong password or setup code
 
 
@@ -153,7 +161,6 @@ def build_router(
             "authenticated": bool(request.session.get("user")),
             "setup_needed": not auth.has_password(db),
             "configured": store.get().configured,
-            "version": __version__,
             "min_length": auth.MIN_LENGTH,
         }
 
@@ -204,6 +211,30 @@ def build_router(
             "configured": store.get().configured,
             "busy": runner.busy,
             "run": {"id": runner.current_run, **runner.progress} if runner.busy else None,
+            "footer": footer(),
+        }
+
+    def footer() -> dict[str, Any]:
+        """Last and next run for the footer, labelled in the user's zone (today, yesterday…)."""
+        today = runner.now().date()
+        last, nxt = db.last_run(), status.next_run()
+        return {
+            "last_run": {"id": last.id, "status": last.status, "when": home.short_when(last.started_at, today)}
+            if last
+            else None,
+            "next_run": home.short_when(nxt, today) if nxt else None,
+        }
+
+    @r.get("/about")
+    def about() -> dict[str, str]:
+        """Version and commit, written at build time; the front polls it to offer a reload after an update."""
+        return {"version": __version__, "commit": revision()}
+
+    @r.get("/changelog")
+    def whats_new() -> dict[str, Any]:
+        return {
+            "versions": [{"version": v.version, "date": v.date, "html": str(v.html)} for v in changelog.read()],
+            "history_url": changelog.history_url(),
         }
 
     @r.get("/home")

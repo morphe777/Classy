@@ -21,7 +21,7 @@ ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_CACHE_DIR=1 \
     UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never UV_PROJECT_ENVIRONMENT=/app/.venv
 RUN pip install uv==0.13.7
 WORKDIR /src
-COPY pyproject.toml uv.lock README.md ./
+COPY pyproject.toml uv.lock README.md CHANGELOG.md ./
 RUN uv sync --frozen --no-dev --no-install-project
 COPY src ./src
 COPY images ./images
@@ -31,10 +31,12 @@ RUN uv sync --frozen --no-dev --no-editable
 FROM ${PYTHON_IMAGE} AS runtime
 ARG VERSION=dev
 ARG BUILD_DATE=unknown
+ARG REVISION=dev
 LABEL org.opencontainers.image.title="classy" \
       org.opencontainers.image.description="Classy — local classifier that sets Kura note categories with a local LLM" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.created="${BUILD_DATE}" \
+      org.opencontainers.image.revision="${REVISION}" \
       org.opencontainers.image.licenses="MIT"
 # tini (signals), tzdata (cron in local time), ca-certificates. Nothing else.
 RUN apt-get update \
@@ -48,7 +50,8 @@ ENV PATH=/app/.venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     CLASSY_DATA_DIR=/data \
-    CLASSY_PORT=8080
+    CLASSY_PORT=8080 \
+    CLASSY_REVISION=${REVISION}
 USER 10001:10001
 WORKDIR /data
 EXPOSE 8080

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date, datetime
 
 from classy.db import Database, RunRow
 from classy.domain.categories import Category
@@ -40,6 +41,18 @@ class Home:
 def _scaled(bars: list[Bar]) -> list[Bar]:
     top = max((b.value for b in bars), default=0) or 1
     return [Bar(b.label, b.value, b.text, b.title, b.value / top) for b in bars]
+
+
+def day_label(day: date, today: date) -> str:
+    """Days in the user's zone (the run times and `today` both are): today, yesterday, tomorrow, else 13 Dec."""
+    names = {0: "today", -1: "yesterday", 1: "tomorrow"}
+    return names.get((day - today).days, f"{day.day} {day:%b}")
+
+
+def short_when(text: str, today: date) -> str:
+    """'2026-12-13T14:30:00+01:00' or '2026-12-13 14:30 CET' → 'today 14:30'."""
+    t = datetime.fromisoformat(text[:16])
+    return f"{day_label(t.date(), today)} {t:%H:%M}"
 
 
 def _when(iso: str) -> str:

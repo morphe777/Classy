@@ -46,6 +46,7 @@ docker build \
     --build-arg PYTHON_IMAGE="$PYTHON_IMAGE_ARM64" \
     --build-arg VERSION="$VERSION" \
     --build-arg BUILD_DATE="$BUILD_DATE" \
+    --build-arg REVISION="$(git rev-parse --short HEAD)" \
     -f install/Dockerfile \
     -t "$IMAGE:$VERSION" \
     -t "$IMAGE:latest" \

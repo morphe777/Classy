@@ -5,6 +5,7 @@ description = "Classy — local classifier that sets Kura note categories with a
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.12,<3.13"
+urls = { Repository = "https://github.com/morphe777/Classy", Changelog = "https://github.com/morphe777/Classy/blob/main/CHANGELOG.md" }
 dependencies = [
     "argon2-cffi>=25.1.0",
     "croniter>=7.0.0",
@@ -31,6 +32,7 @@ packages = ["src/classy"]
 [tool.hatch.build.targets.wheel.force-include]
 "images" = "classy/web/images"
 "web/dist" = "classy/web/dist"
+"CHANGELOG.md" = "classy/web/CHANGELOG.md"
 
 [tool.ruff]
 line-length = 120

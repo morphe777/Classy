@@ -3,7 +3,6 @@ export interface Session {
   authenticated: boolean;
   setup_needed: boolean;
   configured: boolean;
-  version: string;
   min_length: number;
 }
 
@@ -12,6 +11,20 @@ export interface Overview {
   configured: boolean;
   busy: boolean;
   run: { id: number; done?: number; to_classify?: number } | null;
+  footer: {
+    last_run: { id: number; status: string; when: string } | null;
+    next_run: string | null;
+  };
+}
+
+export interface About {
+  version: string;
+  commit: string;
+}
+
+export interface Changelog {
+  versions: { version: string; date: string | null; html: string }[];
+  history_url: string | null;
 }
 
 export interface Tile {

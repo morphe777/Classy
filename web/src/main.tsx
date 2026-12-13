@@ -40,9 +40,9 @@ function Root() {
   if (s.isError) return <Failed error={s.error} />;
   if (!s.data) return <Loading />;
   if (s.data.setup_needed) return <SetupPage session={s.data} />;
-  if (!s.data.authenticated) return <LoginPage session={s.data} />;
+  if (!s.data.authenticated) return <LoginPage />;
   return (
-    <AppShell version={s.data.version}>
+    <AppShell>
       <Outlet />
     </AppShell>
   );

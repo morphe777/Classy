@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 import uvicorn
 
+from classy import __version__
 from classy.classifier import Classifier
 from classy.config import Boot, Settings, SettingsStore
 from classy.db import Database
@@ -90,6 +91,38 @@ def shot(page, name: str, full_page: bool = True) -> None:
     if d:
         Path(d).mkdir(parents=True, exist_ok=True)
         page.screenshot(path=str(Path(d) / f"{name}.png"), full_page=full_page)
+
+
+def test_footer_state_whats_new_and_new_version(server, page, monkeypatch):
+    """Dev skill, footer: app name only before login; then version · commit · last run (soft mark) · next run;
+    the version opens What's new; a new server version offers a reload."""
+    base, _, _ = server
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.goto(base + "/")
+    assert page.locator("footer").inner_text().strip() == "Classy"
+    page.fill("#password", PASSWORD)
+    page.click("main button[type=submit]")
+    foot = page.locator("footer.app-footer")
+    foot.locator(".commit").wait_for()
+    text = " ".join(foot.inner_text().split())
+    assert text.startswith(f"Classy {__version__} · dev"), text
+    assert "Last run today 23:30" in text and "Next run tomorrow 03:00" in text  # 31 Dec 23:30 in Paris
+    assert foot.locator("svg.mark.good").count() == 1 and foot.locator(".alert").count() == 0
+
+    foot.locator("button.version").click()
+    dialog = page.locator("dialog.whats-new")
+    dialog.locator("section h3").first.wait_for()
+    assert dialog.locator("section h3").first.inner_text().startswith(__version__)
+    assert dialog.locator("a", has_text="Full history").count() == 1
+    shot(page, "whats-new", full_page=False)
+    page.keyboard.press("Escape")
+    assert not dialog.is_visible()
+
+    monkeypatch.setenv("CLASSY_REVISION", "abc1234")  # the server was updated while the tab stayed open
+    # Back on the tab, as a browser fires it.
+    page.evaluate("document.dispatchEvent(new Event('visibilitychange', {bubbles: true}))")
+    foot.locator("button.pill", has_text="New version: reload").wait_for()
+    shot(page, "footer-new-version", full_page=False)
 
 
 def test_review_journey(server, page):
@@ -196,6 +229,8 @@ def test_first_launch_setup_then_settings(first_launch, page):
     shot(page, "setup")
     page.click("main button[type=submit]")
     page.wait_for_url("**/admin")
+    alert = page.locator("footer.app-footer a.alert")  # an abnormal state links to the page that explains it
+    assert alert.inner_text() == "Not configured" and alert.get_attribute("href") == "/admin"
     page.fill("#kura_url", "https://kura.test/mcp")
     page.fill("#kura_token", "kura_e2e_token")
     page.fill("#model", "qwen3.5:9b")

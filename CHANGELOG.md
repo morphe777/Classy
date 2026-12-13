@@ -4,6 +4,16 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [Sem
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-13
+### Added
+- Pied de page (D-32) : `Classy <version> · <commit>`, dernier run avec une coche verte ou une croix rouge discrètes, prochain run (« today », « tomorrow »… dans le fuseau réglé).
+- Version cliquable : fenêtre « What's new » avec les dernières versions et un lien vers l'historique complet.
+- « New version: reload » quand Classy a été mis à jour pendant que l'onglet restait ouvert (vérifié toutes les 5 min et au retour sur l'onglet).
+- Un état anormal (dernier run en échec, aucune planification, Classy non configuré) s'affiche en rouge doux, avec un lien vers la page qui l'explique.
+
+### Security
+- Plus de version avant connexion : retirée de `/healthz` (qui répond `{"status": "ok"}`) et de la page de connexion ; la description OpenAPI demande une session.
+
 ## [1.1.0] - 2026-12-13
 ### Added
 - Administration › Schedule : les crons en tableau (actif, cron, signification) ; la colonne « Meaning » lit chaque cron en clair (bibliothèque cronstrue) et signale un cron invalide avant l'enregistrement.

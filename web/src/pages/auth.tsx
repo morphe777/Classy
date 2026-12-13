@@ -5,7 +5,8 @@ import { ThemeToggle } from '../components/shell.tsx';
 import { message, post } from '../lib/api.ts';
 import type { Session } from '../lib/types.ts';
 
-function AuthCard({ title, version, children }: { title: string; version: string; children: ReactNode }) {
+// Before login, the footer names the app only: no version, commit or state (dev skill).
+function AuthCard({ title, children }: { title: string; children: ReactNode }) {
   return (
     <>
       <div className="top-actions floating">
@@ -21,7 +22,7 @@ function AuthCard({ title, version, children }: { title: string; version: string
           {children}
         </section>
       </main>
-      <footer>Classy {version}</footer>
+      <footer>Classy</footer>
     </>
   );
 }
@@ -36,7 +37,7 @@ function useEnter() {
   };
 }
 
-export function LoginPage({ session }: { session: Session }) {
+export function LoginPage() {
   const enter = useEnter();
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -53,7 +54,7 @@ export function LoginPage({ session }: { session: Session }) {
     }
   };
   return (
-    <AuthCard title="Log in" version={session.version}>
+    <AuthCard title="Log in">
       {error && (
         <p className="banner err" role="alert">
           {error}
@@ -114,7 +115,7 @@ export function SetupPage({ session }: { session: Session }) {
   };
   const min = session.min_length;
   return (
-    <AuthCard title="First launch" version={session.version}>
+    <AuthCard title="First launch">
       <p className="meta">
         Choose the password of this interface. The setup code is in the container logs (Docker › Containers
         › classy › Logs, line “first launch”).
