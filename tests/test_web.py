@@ -416,13 +416,13 @@ def test_u8_test_alert_uses_the_form_values_and_saves_nothing(env, status):
 def test_u3_every_setting_and_group_has_help_as_plain_text(env):
     """D-33: the API gives the help as written (light markup); the front renders it (formatting: e2e)."""
     from classy.config import FIELDS, GROUPS
-    from classy.web.help import HELP, INTRO
+    from classy.web.help import HELP
 
-    assert {f.name for f in FIELDS} | {f"group:{g}" for g in GROUPS} == set(HELP) and set(INTRO) == set(GROUPS)
+    assert {f.name for f in FIELDS} | {f"group:{g}" for g in GROUPS} == set(HELP)
     client, *_ = env
     login(client)
     data = client.get(f"{API}/settings").json()
-    assert all(f["help"] for f in data["fields"]) and all(g["help"] and g["intro"] for g in data["groups"])
+    assert all(f["help"] for f in data["fields"]) and all(g["help"] for g in data["groups"])
     sched = next(f["help"] for f in data["fields"] if f["name"] == "schedules")
     assert "- `0 3 * * *` = every day at 03:00" in sched and "<" not in sched  # markup, no HTML
 

@@ -121,7 +121,7 @@ export interface SettingsData {
   values: Record<string, Value>;
   secrets_set: Record<string, boolean>;
   fields: Field[];
-  groups: { name: string; intro: string; help: string }[];
+  groups: { name: string; help: string }[];
   max_schedules: number;
   configured: boolean;
   kura: { version: string | null; cause: string | null };

@@ -6,6 +6,7 @@ import { Button } from '../components/ui/button.tsx';
 import { NativeSelect, NativeSelectOption } from '../components/ui/native-select.tsx';
 import { Banner, Empty, Failed, Loading, PageHead, Panel } from '../components/ui.tsx';
 import { get, message, post } from '../lib/api.ts';
+import { HELP } from '../lib/help.ts';
 import type { CategoryRef, Note, Notes } from '../lib/types.ts';
 
 const useNotes = (status: string) =>
@@ -188,8 +189,6 @@ function NotesTable({ columns, rows }: { columns: Column<Note>[]; rows: Note[] }
   );
 }
 
-const EFFECT = 'A click writes your choice to Kura at once, without the LLM.';
-
 export function ReviewPage() {
   const review = useNotes('review');
   const errors = useNotes('error');
@@ -204,7 +203,7 @@ export function ReviewPage() {
   const cats = review.data.categories;
   return (
     <>
-      <PageHead title="Review queue" meta={`${EFFECT} Classy will never change it.`} />
+      <PageHead title="Review queue" help={HELP.review} />
       {!cats.length && <Banner tone="info">No run yet: categories are known after the first run.</Banner>}
       <Panel title="To review" count={review.data.rows.length}>
         {review.data.rows.length ? (
@@ -222,7 +221,7 @@ export function ReviewPage() {
         className="scroll-mt-28"
         title="Errors"
         count={errors.data.rows.length}
-        meta="Retried automatically at each run. You can also classify them yourself."
+        help={HELP.errors}
       >
         {errors.data.rows.length ? (
           <NotesTable
@@ -258,10 +257,7 @@ export function DisagreementsPage() {
   if (!q.data) return <Loading />;
   return (
     <>
-      <PageHead
-        title="Disagreements with your classifications"
-        meta={`Classy never overwrites your classification: keep yours, or accept the proposal. ${EFFECT}`}
-      />
+      <PageHead title="Disagreements with your classifications" help={HELP.disagreements} />
       <Panel title="Disagreements" count={q.data.rows.length}>
         {q.data.rows.length ? (
           <NotesTable

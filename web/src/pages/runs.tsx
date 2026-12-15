@@ -1,64 +1,57 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type Column, DataTable } from '../components/data-table.tsx';
+import { RunStatus, RunType } from '../components/run-icons.tsx';
 import { useFlash } from '../components/shell.tsx';
 import { Button } from '../components/ui/button.tsx';
-import { Empty, Failed, Loading, PageHead, Panel, State } from '../components/ui.tsx';
+import { Empty, Failed, Loading, PageHead, Panel } from '../components/ui.tsx';
 import { get, message, post } from '../lib/api.ts';
+import { HELP } from '../lib/help.ts';
 import type { Run, Runs } from '../lib/types.ts';
 
-const TONE: Record<string, 'ok' | 'info' | 'warn'> = {
-  success: 'ok',
-  running: 'info',
-  incomplete: 'warn',
-  interrupted: 'warn',
-};
 const STATUSES = ['ok', 'review', 'disagreement', 'error'];
 
 const n = (v: number | undefined) => v ?? 0;
-const stat = (head: string, value: (r: Run) => number): Column<Run> => ({
+// One line per run: a text too long for its column is cut, and shown in full on hover.
+const Cut = ({ text }: { text: string }) => (
+  <span className="block truncate" title={text}>
+    {text}
+  </span>
+);
+
+const stat = (head: string, width: string, value: (r: Run) => number): Column<Run> => ({
   head,
+  width,
   num: true,
   sort: value,
   cell: value,
 });
+// Fixed widths, but for the model and the error, which share what is left.
 const HISTORY: Column<Run>[] = [
-  { head: '#', num: true, sort: (r) => r.id, cell: (r) => r.id },
-  {
-    head: 'Kind',
-    className: 'whitespace-normal',
-    sort: (r) => r.kind,
-    cell: (r) => r.kind.replace('_', ' '),
-  },
-  {
-    head: 'Started',
-    className: 'whitespace-normal',
-    sort: (r) => r.started,
-    cell: (r) => <time>{r.started}</time>,
-  },
-  {
-    head: 'Status',
-    sort: (r) => r.status,
-    cell: (r) => <State tone={TONE[r.status] ?? 'err'}>{r.status}</State>,
-  },
-  { head: 'Model', className: 'wrap-anywhere whitespace-normal', sort: (r) => r.model, cell: (r) => r.model },
+  { head: '#', width: '48px', num: true, sort: (r) => r.id, cell: (r) => r.id },
+  { head: 'Type', width: '48px', sort: (r) => r.kind, cell: (r) => <RunType kind={r.kind} /> },
+  { head: 'Started', width: '124px', sort: (r) => r.started, cell: (r) => <time>{r.started}</time> },
+  { head: 'Status', width: '56px', sort: (r) => r.status, cell: (r) => <RunStatus status={r.status} /> },
+  { head: 'Model', sort: (r) => r.model, cell: (r) => <Cut text={r.model} /> },
   {
     head: 'Classified',
+    width: '92px',
     num: true,
     sort: (r) => n(r.stats.done),
     cell: (r) => `${n(r.stats.done)} / ${n(r.stats.to_classify)}`,
   },
-  stat('Written', (r) => n(r.stats.written)),
-  stat('Review', (r) => n(r.stats.review) + n(r.stats.disagreement)),
-  stat('Errors', (r) => n(r.stats.errors)),
-  stat('Renamed', (r) => n(r.stats.renamed)),
-  stat('Purged', (r) => n(r.stats.purged)),
+  stat('Written', '62px', (r) => n(r.stats.written)),
+  stat('Review', '60px', (r) => n(r.stats.review) + n(r.stats.disagreement)),
+  stat('Errors', '56px', (r) => n(r.stats.errors)),
+  stat('Renamed', '70px', (r) => n(r.stats.renamed)),
+  stat('Purged', '60px', (r) => n(r.stats.purged)),
   {
     head: 'Duration',
+    width: '70px',
     num: true,
     sort: (r) => r.stats.duration_s,
     cell: (r) => (r.stats.duration_s !== undefined ? `${r.stats.duration_s} s` : ''),
   },
-  { head: 'Error', className: 'whitespace-normal', sort: (r) => r.error, cell: (r) => r.error ?? '' },
+  { head: 'Error', width: '8%', sort: (r) => r.error, cell: (r) => <Cut text={r.error || '0'} /> },
 ];
 
 // Two small tables side by side: same widths, same columns.
@@ -97,7 +90,11 @@ export function RunsPage() {
   const busy = d.busy || start.isPending;
   return (
     <>
-      <PageHead title="Runs" meta={`Next scheduled run: ${d.next_run ?? 'none (no schedule enabled)'}`}>
+      <PageHead
+        title="Runs"
+        help={HELP.runs}
+        meta={`Next scheduled run: ${d.next_run ?? 'none (no schedule enabled)'}`}
+      >
         <Button variant="outline" disabled={busy} onClick={() => start.mutate('reclassify_all')}>
           Reclassify all
         </Button>
@@ -107,17 +104,18 @@ export function RunsPage() {
       </PageHead>
 
       <section className="grid gap-6 md:grid-cols-2">
-        <Panel title="Notes by status">
+        <Panel title="Notes by status" help={HELP.byStatus}>
           <Counts head="Status" rows={STATUSES.map((s) => [s, d.counts[s] ?? 0])} />
         </Panel>
-        <Panel title="Notes by category in Kura">
+        <Panel title="Notes by category in Kura" help={HELP.byCategory}>
           <Counts head="Category" rows={Object.entries(d.categories)} initial />
         </Panel>
       </section>
 
-      <Panel title="History" meta="The last 30 runs.">
+      <Panel title="History" help={HELP.history}>
         {d.runs.length ? (
           <DataTable
+            dense
             columns={HISTORY}
             rows={d.runs}
             rowKey={(r) => r.id}

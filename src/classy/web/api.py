@@ -343,7 +343,7 @@ def build_router(
                 }
                 for f in FIELDS
             ],
-            "groups": [{"name": g, "intro": helptext.INTRO[g], "help": helptext.text(f"group:{g}")} for g in GROUPS],
+            "groups": [{"name": g, "help": helptext.text(f"group:{g}")} for g in GROUPS],
             "max_schedules": MAX_SCHEDULES,
             "configured": s.configured,
             "kura": {"version": kura[0], "cause": kura[1]},

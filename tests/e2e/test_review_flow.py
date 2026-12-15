@@ -159,7 +159,7 @@ def test_review_journey(server, page):
             break
         time.sleep(0.05)
     page.reload()
-    page.locator("td", has_text="manual").wait_for()
+    page.get_by_role("button", name="Manual (Run now)").wait_for()
     shot(page, "runs")
 
     page.click("text=Administration")
@@ -368,3 +368,74 @@ def test_D39_result_of_a_click_far_down_the_list_is_in_sight(server, page):
     row.get_by_text("Not applied: see the message above").wait_for()
     assert "The note was edited after Classy last read it" in status.inner_text()
     shot(page, "review-refused", full_page=False)
+
+
+def test_D40_run_history_one_line_per_run(server, page):
+    """A longer model name and a long error stay on one line; the type is an icon named on hover."""
+    base, _, runner = server
+    model = "qwen3.5:9b-instruct"
+    stats = {"done": 1208, "to_classify": 1208, "written": 1104, "review": 131, "renamed": 112, "duration_s": 12770}
+    run_id = runner.db.start_run("reclassify_all", "2026-12-31T22:10:00+01:00", {"model": model})
+    runner.db.end_run(run_id, "2026-12-31T23:10:00+01:00", "interrupted", stats, "ollama unreachable: ConnectError")
+    log_in(page, base)
+    for width in (1280, 1440, 1920):
+        page.set_viewport_size({"width": width, "height": 900})
+        page.goto(base + "/runs")
+        rows = page.locator("section", has=page.get_by_role("heading", name="History")).last.locator("tbody tr")
+        rows.first.wait_for()
+        assert [r.bounding_box()["height"] < 44 for r in rows.all()] == [True, True], width
+        assert page.evaluate(WIDE) == [], width
+        # Nothing is cut or spills over its column, but for the error (full text on hover).
+        spill = "r => [...r.cells].slice(0, -1).filter(c => [c, ...c.querySelectorAll('.truncate')]"
+        spill += ".some(e => e.scrollWidth > e.clientWidth)).map(c => c.innerText)"
+        assert rows.first.evaluate(spill) == [], width
+        heads = page.locator("section", has=page.get_by_role("heading", name="History")).last.locator("thead tr")
+        assert heads.evaluate(spill) == [], width
+    assert rows.nth(1).locator("td").last.inner_text() == "0"  # no error
+    assert rows.first.locator("td").last.locator("span").get_attribute("title").startswith("ollama unreachable")
+    rows.first.get_by_role("button", name="Reclassify all").hover()
+    page.locator("[data-slot=popover-content]", has_text="Reclassify all").wait_for()
+    page.set_viewport_size({"width": 1280, "height": 900})
+    shot(page, "runs-history")
+
+
+def test_D40_home_tiles_hold_their_value_and_show_the_status_as_an_icon(server, page):
+    base, _, runner = server
+    log_in(page, base)
+    names = {"success": "Success", "incomplete": "Incomplete", "interrupted": "Interrupted", "failed": "Failed"}
+    for status, label in names.items():
+        stats = {"done": 31, "to_classify": 1208, "duration_s": 12770}  # 411.9 s/note: a long value
+        run_id = runner.db.start_run("scheduled", "2026-12-31T22:10:00+01:00", {"model": "m"})
+        runner.db.end_run(run_id, "2026-12-31T23:10:00+01:00", status, stats, None)
+        for width in (375, 1024, 1280, 1440):
+            page.set_viewport_size({"width": width, "height": 900})
+            page.goto(base + "/")
+            tile = page.locator("[data-tile='Last run']")
+            tile.wait_for()
+            assert tile.locator("[role=img]").get_attribute("aria-label").startswith(label)
+            over = "es => es.filter(e => e.scrollWidth > e.clientWidth).map(e => e.innerText)"
+            assert page.locator("[data-tile], [data-tile] > span").evaluate_all(over) == [], (status, width)
+        shot(page, f"home-{status}")
+
+
+def test_D41_explanations_are_in_the_i_never_a_tab_stop(server, page):
+    """Each tile, chart, page title and card has its « i »; TAB never stops on one (dev skill, keyboard)."""
+    base, *_ = server
+    log_in(page, base)
+    page.set_viewport_size({"width": 1440, "height": 900})
+    expected = {"/": 7 + 4, "/review": 2, "/disagreements": 1, "/runs": 4}
+    for name, count in expected.items():
+        page.goto(base + name)
+        page.locator("main h1").wait_for()
+        helps = page.locator("main").get_by_role("button", name="Help", exact=True)
+        helps.nth(count - 1).wait_for()
+        assert helps.count() == count, name
+        assert helps.evaluate_all("es => es.every(e => e.tabIndex === -1)")
+        shot(page, f"help{name.replace('/', '-')}")
+    page.goto(base + "/")
+    tile = page.locator("div:has(> [data-tile='Last run'])")
+    tile.get_by_role("button", name="Help").hover()
+    page.locator("[data-slot=popover-content]", has_text="Orange").wait_for()
+    shot(page, "help-tile", full_page=False)
+    tile.get_by_role("button", name="Help").click()
+    assert page.url == base + "/"  # the « i » does not follow the link of its tile

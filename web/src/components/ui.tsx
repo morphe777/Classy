@@ -77,19 +77,25 @@ export function Failed({ error }: { error: unknown }) {
   return <Banner tone="err">{error instanceof Error ? error.message : 'Unexpected error.'}</Banner>;
 }
 
+// `help`: the « i » next to the title. `meta`: a state or a figure, never an explanation.
 export function PageHead({
   title,
+  help,
   meta,
   children,
 }: {
   title: string;
+  help?: string;
   meta?: ReactNode;
   children?: ReactNode;
 }) {
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+        <div className="flex items-center gap-2">
+          <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+          {help && <Info text={help} />}
+        </div>
         {meta && <p className="mt-1 text-sm text-muted-foreground">{meta}</p>}
       </div>
       {children && <div className="flex flex-wrap gap-2">{children}</div>}
@@ -100,6 +106,7 @@ export function PageHead({
 // A card with a head (title, meta, actions) and a body flush with its edges (tables).
 export function Panel({
   title,
+  help,
   meta,
   count,
   id,
@@ -108,6 +115,7 @@ export function Panel({
   className,
 }: {
   title: ReactNode;
+  help?: string;
   meta?: ReactNode;
   count?: number;
   id?: string;
@@ -119,14 +127,17 @@ export function Panel({
     <section id={id} className={cn('mb-6 overflow-hidden rounded-xl border bg-card shadow-xs', className)}>
       <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-4">
         <div>
-          <h2 className="flex items-center gap-2 text-base font-semibold">
-            {title}
-            {count !== undefined && (
-              <span className="rounded-full bg-muted px-2 text-xs font-semibold text-muted-foreground">
-                {count}
-              </span>
-            )}
-          </h2>
+          <div className="flex items-center gap-2">
+            <h2 className="flex items-center gap-2 text-base font-semibold">
+              {title}
+              {count !== undefined && (
+                <span className="rounded-full bg-muted px-2 text-xs font-semibold text-muted-foreground">
+                  {count}
+                </span>
+              )}
+            </h2>
+            {help && <Info text={help} />}
+          </div>
           {meta && <p className="mt-0.5 text-sm text-muted-foreground">{meta}</p>}
         </div>
         {actions}

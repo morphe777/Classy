@@ -14,6 +14,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { Textarea } from '../components/ui/textarea.tsx';
 import { Banner, Empty, Failed, Info, Lbl, Loading, PageHead, Panel, State } from '../components/ui.tsx';
 import { get, message, post, put } from '../lib/api.ts';
+import { HELP } from '../lib/help.ts';
 import type { Category, Field, Schedule, SettingsData, Value } from '../lib/types.ts';
 
 const CATEGORIES: Column<Category>[] = [
@@ -329,7 +330,7 @@ function AdminForm({ data }: { data: SettingsData }) {
   ];
   return (
     <>
-      <PageHead title="Administration" meta="Applies from the next run; schedules and logs at once." />
+      <PageHead title="Administration" help={HELP.admin} />
       {error && (
         <Banner tone="err" role="alert">
           Not saved. {error}
@@ -384,7 +385,6 @@ function AdminForm({ data }: { data: SettingsData }) {
                     <Info text={g.help} />
                     {head(g.name)}
                   </h2>
-                  <p className="mt-0.5 text-sm text-muted-foreground">{g.intro}</p>
                   {g.name === 'Kura' && data.kura.cause && (
                     <p className="mt-1 text-sm text-destructive">{data.kura.cause}</p>
                   )}
@@ -407,7 +407,7 @@ function AdminForm({ data }: { data: SettingsData }) {
           <Panel
             id="s-categories"
             title="Kura categories"
-            meta="As of the last run."
+            help={HELP.categories}
             className="scroll-mt-28 xl:scroll-mt-20"
           >
             {data.categories.length ? (

@@ -11,6 +11,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [Sem
 ### Changed
 - Review and Disagreements: each button says what it does, the result stays in sight after a click ("saved in Kura as your classification"), and "Set" becomes "Apply". As before, a click writes to Kura at once, without the LLM.
 - A refused choice says why and what to do (note edited since the last run, moved, read-only, quota, Kura unreachable…), and the note is marked in the list.
+- Runs: the history keeps one line per run; the type (formerly "Kind") and the status are icons, named on hover; no error shows as 0.
+- Explanations move into an "i" next to their title, on every page; only states and figures stay displayed.
+- Home: the status of the last run is a green, orange or red icon, and every value fits its tile.
 - Text in fields: 14 px on a computer, 16 px on phones and tablets; 44 px targets on every touch screen.
 
 ### Fixed

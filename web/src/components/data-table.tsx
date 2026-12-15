@@ -32,6 +32,7 @@ function compare(a: SortValue, b: SortValue, desc: boolean): number {
 }
 
 // Every table of the app: sorted by a click on a column name (ascending, then descending).
+// `dense`: many columns, one line per row: smaller text, fixed widths, the arrow sits in the margin.
 // `fit`: never wider than its card; below 1024 px, each row becomes a block with labelled values.
 export function DataTable<T>({
   columns,
@@ -39,19 +40,23 @@ export function DataTable<T>({
   rowKey,
   initial,
   fit = false,
+  dense = false,
 }: {
   columns: Column<T>[];
   rows: T[];
   rowKey: (row: T) => string | number;
   initial?: Sort;
   fit?: boolean;
+  dense?: boolean;
 }) {
   const [sort, setSort] = useState<Sort | undefined>(initial);
   const value = columns.find((c) => c.head === sort?.head)?.sort;
   const sorted = sort && value ? [...rows].sort((a, b) => compare(value(a), value(b), sort.desc)) : rows;
   const edge = 'first:pl-5 last:pr-5';
   return (
-    <Table className={cn(fit && 'max-lg:block lg:table-fixed')}>
+    <Table
+      className={cn(fit && 'max-lg:block lg:table-fixed', dense && 'min-w-[1020px] table-fixed text-[13px]')}
+    >
       <TableHeader className={cn(fit && 'max-lg:block')}>
         <TableRow className={cn(fit && 'max-lg:flex max-lg:flex-wrap max-lg:gap-x-4 max-lg:px-5')}>
           {columns.map((c) => {
@@ -65,7 +70,8 @@ export function DataTable<T>({
                 className={cn(
                   edge,
                   c.num && 'text-right',
-                  c.width && 'lg:w-(--w)',
+                  c.width && (dense ? 'w-(--w)' : 'lg:w-(--w)'),
+                  dense && 'px-1.5',
                   fit && 'max-lg:flex max-lg:h-auto max-lg:items-center max-lg:px-0!',
                   fit && !c.sort && 'max-lg:hidden',
                 )}
@@ -73,12 +79,20 @@ export function DataTable<T>({
                 {c.sort ? (
                   <button
                     type="button"
-                    className="inline-flex min-h-10 cursor-pointer items-center gap-1 rounded-sm outline-none hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:min-h-11"
+                    className="relative inline-flex min-h-10 cursor-pointer items-center gap-1 rounded-sm outline-none hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:min-h-11"
                     onClick={() => setSort({ head: c.head, desc: active && !sort.desc })}
                   >
                     {c.head}
                     {/* Only the sorted column shows its arrow. */}
-                    {active && <Arrow className="size-3.5 text-primary" aria-hidden="true" />}
+                    {active && (
+                      <Arrow
+                        className={cn(
+                          'text-primary',
+                          dense ? cn('absolute size-3', c.num ? '-left-3' : '-right-3') : 'size-3.5',
+                        )}
+                        aria-hidden="true"
+                      />
+                    )}
                   </button>
                 ) : (
                   c.head
@@ -98,6 +112,7 @@ export function DataTable<T>({
                 className={cn(
                   edge,
                   c.num && 'text-right tabular-nums',
+                  dense && 'px-1.5',
                   fit &&
                     'align-top wrap-anywhere whitespace-normal max-lg:grid max-lg:grid-cols-[6rem_minmax(0,1fr)] max-lg:gap-2 max-lg:px-0! max-lg:py-1 max-lg:text-left max-lg:before:text-muted-foreground max-lg:before:content-[attr(data-label)]',
                   c.className,
