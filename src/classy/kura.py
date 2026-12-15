@@ -18,6 +18,7 @@ import httpx
 
 from classy import __version__
 from classy.domain.categories import Category
+from classy.domain.decision import Current
 from classy.domain.sync import IndexItem
 
 log = logging.getLogger("classy.kura")
@@ -43,6 +44,7 @@ class NoteContent:
     hash: str
     frontmatter: dict[str, Any]  # without kura_* keys (Kura strips them)
     content: str
+    current: Current | None = None  # classification in the file right now (None: Kura did not give it)
 
 
 class KuraPort(Protocol):
@@ -189,11 +191,15 @@ class KuraClient:
         data = self.call("read_note", {"path": path})
         if "hash" not in data:
             raise KuraError("bad_response", "read_note without hash: the token lacks the Classement capability")
+        block = data.get("kura")
         return NoteContent(
             path=str(data.get("path", path)),
             hash=str(data["hash"]),
             frontmatter=dict(data.get("frontmatter") or {}),
             content=str(data.get("content") or ""),
+            current=Current(_text(block.get("category")), _text(block.get("class_source")))
+            if isinstance(block, dict)
+            else None,
         )
 
     def set_classification(
@@ -224,6 +230,10 @@ def _parse_body(resp: httpx.Response) -> dict[str, Any]:
     if not isinstance(out, dict):
         raise KuraError("bad_response", "unexpected JSON-RPC answer")
     return out
+
+
+def _text(v: object) -> str | None:
+    return str(v) if v else None
 
 
 def _float(v: object) -> float | None:

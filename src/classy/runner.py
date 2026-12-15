@@ -8,7 +8,7 @@ import threading
 import time
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
 
@@ -219,6 +219,9 @@ class Runner:
             note = self.kura.read_note(item.path)
         except KuraError as e:
             return self._on_kura_error(item, e, "read", previous)
+        # D-38: the index dates from the start of the run, the note may have been classified since.
+        if note.current is not None:
+            item = replace(item, category=note.current.category, class_source=note.current.class_source)
         text = render_note(item.path, note.frontmatter, note.content)
         try:
             proposal = self.classifier.classify(item.path, text, catalog)
@@ -342,8 +345,11 @@ class Runner:
             raise KeyError(path)
         if not self.busy:  # during a run, the run's Kura client is the current one
             self._apply()
-        res = self.kura.set_classification(path, category, 1.0, "human", row.hash)
-        canon = str(res.get("category") or category)
+        if self._already_human(row, category):  # D-38: nothing changes in the note, only the local status
+            canon = row.kura_category or category
+        else:
+            res = self.kura.set_classification(path, category, 1.0, "human", row.hash)
+            canon = str(res.get("category") or category)
         self.db.save_note(
             NoteRow(
                 **{
@@ -358,6 +364,26 @@ class Runner:
             )
         )
         log.info("human classification", extra={"path": path, "category": canon})
+
+    def _already_human(self, row: NoteRow, category: str) -> bool:
+        """D-38: Kura already holds this category, set by a human, on the content Classy knows."""
+
+        def same(cat: str | None, source: str | None) -> bool:
+            return source == "human" and (cat or "").lower() == category.lower()
+
+        if not same(row.kura_category, row.class_source):
+            return False
+        try:
+            note = self.kura.read_note(row.path)
+        except KuraError as e:
+            if _too_large(e):  # cannot be read: the last index is what Classy knows
+                return True
+            raise
+        return (
+            note.hash == row.hash
+            and note.current is not None
+            and same(note.current.category, note.current.class_source)
+        )
 
     # -- alerts (D-12) ----------------------------------------------------------------------
     def _send_alerts(

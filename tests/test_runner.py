@@ -314,3 +314,95 @@ def test_R3_ollama_down_stops_the_run_as_incomplete(env):
     res = runner.run("manual")
     assert res.status == "incomplete" and "Ollama unreachable" in res.error and "next run" in res.error
     assert db.get_note("a.md") is None and "INCOMPLETE" in alerts.messages[0]
+
+
+# -- D-38: a note whose classification does not change is never written ------------------------
+def test_D38_note_classified_since_the_index_was_read_is_not_written_again(env):
+    db, kura, llm, _, runner = env
+
+    def rule(user, n):  # while a.md is being classified, b.md gets the category Classy is about to propose
+        kura.notes["b.md"].category, kura.notes["b.md"].class_source = "Personal", "classifier"
+        return keyword_rule(user, n)
+
+    llm.rule = rule
+    kura.notes = {"a.md": FakeNote("docker"), "b.md": FakeNote("my family")}
+    res = runner.run("manual")
+    assert [w["path"] for w in kura.writes] == ["a.md"] and res.stats["written"] == 1
+    row = db.get_note("b.md")
+    assert (row.status, row.action, row.kura_category, row.class_source) == ("ok", "kept", "Personal", "classifier")
+    assert runner.run("manual").stats["to_classify"] == 0  # the local base is in sync
+
+
+def test_D38_human_choice_made_since_the_index_was_read_follows_M1(env):
+    db, kura, llm, _, runner = env
+
+    def rule(user, n):
+        kura.notes["b.md"].category, kura.notes["b.md"].class_source = "Technical", "human"
+        return keyword_rule(user, n)
+
+    llm.rule = rule
+    kura.notes = {"a.md": FakeNote("docker"), "b.md": FakeNote("my family")}
+    runner.run("manual")
+    assert [c for c in kura.calls if c == ("set_classification", "b.md")] == []  # not even tried
+    assert db.get_note("b.md").status == "disagreement"
+
+
+def test_D38_reclassify_all_with_the_same_answers_writes_nothing(env):
+    db, kura, llm, _, runner = env
+    kura.notes = {
+        "new.md": FakeNote("docker"),
+        "same.md": FakeNote("my family", "personal", "classifier"),  # case differs from the catalog
+        "replaced.md": FakeNote("my family", "OldPrivate", "classifier"),
+        "lower.md": FakeNote("docker", "Health", "classifier"),
+        "human.md": FakeNote("docker", "Health", "human"),
+    }
+    runner.run("manual")
+    assert sorted(w["path"] for w in kura.writes) == ["new.md", "replaced.md"]  # the only real changes
+    kura.writes.clear()
+    runner.run("reclassify_all")
+    runner.run("reclassify_all")
+    assert kura.writes == []
+
+
+def test_D38_keeping_a_human_category_settles_the_disagreement_without_writing(env):
+    db, kura, _, _, runner = env
+    kura.notes = {"a.md": FakeNote("my diagnosis", "Technical", "human")}
+    runner.run("manual")
+    runner.human_classify("a.md", "Technical")
+    assert kura.writes == [] and db.get_note("a.md").status == "ok"
+
+
+def test_D38_keeping_a_category_set_by_classy_is_written_as_human(env):
+    db, kura, _, _, runner = env
+    kura.notes = {"a.md": FakeNote("docker", "Health", "classifier")}
+    runner.run("manual")
+    runner.human_classify("a.md", "Health")  # the source changes: the choice must be protected in Kura
+    assert [w["source"] for w in kura.writes] == ["human"]
+
+
+def test_D38_keep_is_written_when_kura_no_longer_holds_that_category(env):
+    db, kura, _, _, runner = env
+    kura.notes = {"a.md": FakeNote("my diagnosis", "Technical", "human")}
+    runner.run("manual")
+    kura.notes["a.md"].category = "Finance"  # changed in Kura since the last run
+    runner.human_classify("a.md", "Technical")
+    assert kura.notes["a.md"].category == "Technical"
+
+
+def test_D38_keep_on_a_changed_note_is_still_a_conflict(env):
+    db, kura, _, _, runner = env
+    kura.notes = {"a.md": FakeNote("my diagnosis", "Technical", "human")}
+    runner.run("manual")
+    kura.notes["a.md"].content = "changed"
+    with pytest.raises(KuraError) as e:
+        runner.human_classify("a.md", "Technical")
+    assert e.value.code == "conflict"
+
+
+def test_D38_keep_on_a_human_note_too_large_to_read_writes_nothing(env):
+    db, kura, _, _, runner = env
+    kura.notes = {"big.md": FakeNote("x", "Health", "human")}
+    kura.fail_read["big.md"] = KuraError("too_large", "too large")
+    runner.run("manual")
+    runner.human_classify("big.md", "Health")
+    assert kura.writes == [] and db.get_note("big.md").status == "ok"

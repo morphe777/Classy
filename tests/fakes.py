@@ -11,6 +11,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from classy.domain.categories import Category
+from classy.domain.decision import Current
 from classy.domain.sync import IndexItem
 from classy.kura import KuraError, NoteContent
 from classy.llm import LlmCall, LlmUnavailable
@@ -63,7 +64,7 @@ class FakeKura:
         n = self.notes.get(path)
         if n is None:
             raise KuraError("not_found", "Note introuvable.")
-        return NoteContent(path, n.hash, dict(n.frontmatter), n.content)
+        return NoteContent(path, n.hash, dict(n.frontmatter), n.content, Current(n.category, n.class_source))
 
     def set_classification(
         self, path: str, category: str, confidence: float, source: str, expected_hash: str

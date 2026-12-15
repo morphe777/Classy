@@ -12,6 +12,7 @@ import pytest
 from classy import config
 from classy.alerts import TelegramAlerter, run_summary_message
 from classy.db import Database, NoteRow
+from classy.domain.decision import Current
 from classy.kura import KuraClient, KuraError
 from classy.llm import LlmError, LlmUnavailable, OllamaClient, answer_schema, parse_answer, system_prompt, user_message
 from classy.logs import GelfUdpHandler, JsonFormatter
@@ -129,6 +130,21 @@ def test_kura_sse_answer_is_parsed():
 
     c, _ = kura_with(h)
     assert c.list_categories() == []
+
+
+def test_D38_kura_read_note_gives_the_current_classification():
+    note = {"path": "a.md", "hash": "h", "content": "x", "frontmatter": {}}
+    blocks = iter([{"category": "Health", "class_source": "human"}, {"category": None, "class_source": None}, None])
+
+    def h(b):
+        block = next(blocks)
+        data = {**note, "kura": block} if block is not None else note
+        return httpx.Response(200, json={"jsonrpc": "2.0", "id": b["id"], "result": rpc_result(data)})
+
+    c, _ = kura_with(h)
+    assert c.read_note("a.md").current == Current("Health", "human")
+    assert c.read_note("a.md").current == Current(None, None)
+    assert c.read_note("a.md").current is None  # no block: the runner keeps what the index says
 
 
 def test_kura_read_note_without_hash_explains_capability():

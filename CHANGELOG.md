@@ -4,6 +4,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [Sem
 
 ## [Unreleased]
 
+## [2.0.2] - 2026-12-15
+### Fixed
+- A note whose classification does not change is never written, so its etag stays valid for the other agents:
+  - a run compares with the classification the note has when it is read, no longer with the index read at the start of the run;
+  - "Keep" on a category already set by a human only settles the disagreement in Classy.
+
 ## [2.0.1] - 2026-12-13
 ### Fixed
 - Startup check of `/data`: any user works (set the stack's `user:` to the owner of the host folder); the message no longer asks for 1000:1000 and gives the `chown` for the user Classy runs as.
