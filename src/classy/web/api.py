@@ -14,13 +14,14 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 from fastapi import APIRouter, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
 from classy import __version__
 from classy.config import FIELDS, GROUPS, MAX_SCHEDULES, SECRETS, ConfigError, Settings, SettingsStore, parse_form
 from classy.db import Database, NoteRow, RunRow
 from classy.domain.categories import Catalog
-from classy.kura import KuraError
+from classy.kura import KuraError, explain_failure
 from classy.llm import ModelInfo
 from classy.runner import NotConfigured, RunBusy, Runner
 from classy.web import auth, changelog, home
@@ -35,6 +36,22 @@ MOTIVE_TEXT = {
     "human_disagrees": "Differs from your classification",
     "too_large": "Note too large to read",
     "timeout": "Ollama did not answer in time (long note or slow model)",
+}
+# Why Kura refused a human choice, and what to do. Fixed phrases: nothing from the note.
+REFUSED = {
+    "conflict": (
+        "The note was edited after Classy last read it: your choice was about the older text, and the new text may "
+        "be more sensitive. Start “Run now” in Runs: Classy reads the note again, and it comes back here "
+        "if there is still a doubt."
+    ),
+    "not_found": "The note is no longer at this path: moved, renamed or deleted. The next run updates this list.",
+    "forbidden": "Kura does not let Classy write this note: read-only folder, or missing right on Classy's token.",
+    "unauthorized": "Kura refused Classy's token: check it in Administration.",
+    "rate_limited": "Classy has used up its Kura request quota: try again later.",
+    "invalid_argument": (
+        "Kura cannot write this category: the note's front matter is unreadable (repair it in Obsidian), or the "
+        "category was removed or replaced in Kura since the last run."
+    ),
 }
 NOTE_STATUSES = ("review", "disagreement", "error")
 RUN_KINDS = ("manual", "reclassify_all")
@@ -264,20 +281,24 @@ def build_router(
         if row is None or cat is None or cat.replaced_by:
             raise ApiError(400, "unknown", "Unknown note or category: reload the page.")
         try:
-            runner.human_classify(path, cat.name)
+            # Direct call to Kura, no LLM. In a thread: the other pages keep answering meanwhile.
+            await run_in_threadpool(runner.human_classify, path, cat.name)
         except NotConfigured as e:
             raise ApiError(409, "not_configured", "Classy is not configured: set Kura in Administration.") from e
         except KuraError as e:
             log.warning("human classification refused", extra={"path": path, "code": e.code})
-            if e.code == "conflict":
-                raise ApiError(
-                    409, "conflict", f"{path} changed in the vault: it will be classified again at the next run."
-                ) from e
-            raise ApiError(502, "kura_refused", f"Kura refused ({e.code}).") from e
+            why = REFUSED.get(e.code, f"Kura refused the change (code: {e.code}).")
+            raise ApiError(
+                409 if e.code == "conflict" else 502,
+                "conflict" if e.code == "conflict" else "kura_refused",
+                f"Not applied to {path}. {why}",
+            ) from e
         except Exception as e:
             log.warning("human classification failed", extra={"path": path, "error": type(e).__name__})
-            raise ApiError(502, "kura_unreachable", "Kura unreachable: try again later.") from e
-        return {"message": f"{path} → {cat.name} (your classification)."}
+            raise ApiError(
+                502, "kura_unreachable", f"Not applied to {path}. Kura unreachable: {explain_failure(e)}."
+            ) from e
+        return {"message": f"{path} → {cat.name}: saved in Kura as your classification."}
 
     @r.get("/runs")
     def runs() -> dict[str, Any]:

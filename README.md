@@ -37,7 +37,10 @@ retried last at the next run. Ollama stopped: the run ends `incomplete` and resu
 
 - **Home**: notes, to review, disagreements, errors (link to the list to fix), speed (s/note,
   notes/hour), last and next run; charts of categories, pass agreement, speed and volume of recent runs.
-- **Review**, **Disagreements**, **Runs**, **Administration**.
+- **Review**, **Disagreements**: accept the proposal, keep the current category or apply another one. A click
+  writes to Kura at once, without the LLM. If the note was edited since the last run, Kura refuses and the
+  page says why: the next run reads the note again.
+- **Runs**, **Administration**. Every table sorts by a click on a column name.
 - Automatic, light or dark theme: button at the top right.
 - Footer: version (click: what's new), commit, last and next run.
 

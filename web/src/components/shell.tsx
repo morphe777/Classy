@@ -52,7 +52,9 @@ const NAV: [string, string, (c: Record<string, number>) => number | null][] = [
   ['/admin', 'Administration', () => null],
 ];
 
-export const PAGE = 'mx-auto w-full max-w-[1300px] px-4 sm:px-6';
+// The content and the menu share this box, so their left edges always line up. From 1280 px, its side
+// margins leave room in the bar for the icon (left) and the theme and log out buttons (right).
+export const PAGE = 'mx-auto w-full max-w-[1508px] px-4 sm:px-6 xl:px-32';
 
 export function AppShell({ children }: { children: ReactNode }) {
   const qc = useQueryClient();
@@ -86,15 +88,15 @@ export function AppShell({ children }: { children: ReactNode }) {
         Skip to content
       </a>
       <header className="sticky top-0 z-40 border-b bg-bar">
-        <div className="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-1 px-4">
-          <Link to="/" className="flex items-center gap-2 text-lg font-bold tracking-tight">
+        <div className="relative flex flex-wrap items-center justify-between xl:min-h-14">
+          <Link
+            to="/"
+            className="flex min-h-14 items-center gap-2 pl-4 text-lg font-bold tracking-tight sm:pl-6 xl:absolute xl:inset-y-0 xl:left-0 xl:pl-4"
+          >
             <img src="/images/icon.svg" alt="" width="26" height="26" />
             Classy
           </Link>
-          <nav
-            aria-label="Main"
-            className="order-last -mx-1 flex w-full gap-1 overflow-x-auto md:order-none md:w-auto"
-          >
+          <nav aria-label="Main" className={cn(PAGE, 'order-last flex gap-1 overflow-x-auto max-xl:pb-1')}>
             {NAV.map(([to, label, badge]) => {
               const n = badge(counts);
               const here = path === to;
@@ -104,7 +106,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   to={to}
                   aria-current={here ? 'page' : undefined}
                   className={cn(
-                    'flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-transparent px-3 text-sm whitespace-nowrap text-muted-foreground hover:text-foreground md:min-h-9',
+                    'flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-transparent px-3 text-sm whitespace-nowrap text-muted-foreground hover:text-foreground md:min-h-9 pointer-coarse:min-h-11',
                     here && 'border-border bg-background font-semibold text-primary shadow-xs',
                   )}
                 >
@@ -114,9 +116,9 @@ export function AppShell({ children }: { children: ReactNode }) {
               );
             })}
           </nav>
-          <div className="ml-auto flex items-center gap-2">
+          <div className="flex items-center pr-4 xl:absolute xl:inset-y-0 xl:right-0 xl:pr-2">
             <ThemeToggle />
-            <Button variant="link" onClick={logout}>
+            <Button variant="link" className="px-2" onClick={logout}>
               Log out
             </Button>
           </div>
@@ -138,9 +140,12 @@ export function AppShell({ children }: { children: ReactNode }) {
           </Banner>
         )}
         {flash && (
-          <Banner tone={flash.kind} role="status">
-            {flash.text}
-          </Banner>
+          // Stays in sight while the page scrolls: the result of a click far down a list must be seen.
+          <div className="sticky top-28 z-30 xl:top-16">
+            <Banner tone={flash.kind} role="status">
+              {flash.text}
+            </Banner>
+          </div>
         )}
         {children}
       </main>

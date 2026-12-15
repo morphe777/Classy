@@ -3,6 +3,7 @@ import cronstrue from 'cronstrue';
 import { ChevronRightIcon } from 'lucide-react';
 import { type FormEvent, useEffect, useState } from 'react';
 import { cn } from '@/lib/utils';
+import { type Column, DataTable } from '../components/data-table.tsx';
 import { useFlash } from '../components/shell.tsx';
 import { Button } from '../components/ui/button.tsx';
 import { Checkbox } from '../components/ui/checkbox.tsx';
@@ -13,7 +14,14 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { Textarea } from '../components/ui/textarea.tsx';
 import { Banner, Empty, Failed, Info, Lbl, Loading, PageHead, Panel, State } from '../components/ui.tsx';
 import { get, message, post, put } from '../lib/api.ts';
-import type { Field, Schedule, SettingsData, Value } from '../lib/types.ts';
+import type { Category, Field, Schedule, SettingsData, Value } from '../lib/types.ts';
+
+const CATEGORIES: Column<Category>[] = [
+  { head: 'Name', className: 'font-medium', sort: (c) => c.name, cell: (c) => c.name },
+  { head: 'Label', sort: (c) => c.label, cell: (c) => c.label },
+  { head: 'Level', num: true, sort: (c) => c.level, cell: (c) => `${c.level} · ${c.level_label}` },
+  { head: 'Replaced by', sort: (c) => c.replaced_by, cell: (c) => c.replaced_by ?? '' },
+];
 
 type Values = Record<string, Value>;
 
@@ -56,7 +64,7 @@ function Cell({ children, wide }: { children: React.ReactNode; wide?: boolean })
 }
 // Keeps a control without label (checkbox, button) on the line of the other controls.
 const Spacer = () => <span className="hidden h-5 sm:block" aria-hidden="true" />;
-const ROW = 'flex min-h-11 items-center md:min-h-10';
+const ROW = 'flex min-h-11 items-center md:min-h-10 pointer-coarse:min-h-11';
 
 export function AdminPage() {
   const q = useQuery({ queryKey: ['settings'], queryFn: () => get<SettingsData>('/settings') });
@@ -190,7 +198,7 @@ function AdminForm({ data }: { data: SettingsData }) {
           <Spacer />
           <div className={cn(ROW, 'gap-1.5')}>
             {/* biome-ignore lint/a11y/noLabelWithoutControl: the Checkbox inside renders the control */}
-            <label className="flex cursor-pointer items-center gap-2 text-base">
+            <label className="flex cursor-pointer items-center gap-2 text-sm">
               <Checkbox name={f.name} checked={Boolean(v)} onCheckedChange={(c) => set(f.name, c)} />
               {f.label}
             </label>
@@ -330,7 +338,7 @@ function AdminForm({ data }: { data: SettingsData }) {
       <div className="grid items-start gap-6 lg:grid-cols-[184px_minmax(0,1fr)]">
         <nav
           aria-label="Sections"
-          className="flex gap-1 overflow-x-auto rounded-lg border bg-muted p-1 lg:sticky lg:top-20 lg:flex-col lg:border-0 lg:bg-transparent lg:p-0"
+          className="flex gap-1 overflow-x-auto rounded-lg border bg-muted p-1 lg:sticky lg:top-28 xl:top-20 lg:flex-col lg:border-0 lg:bg-transparent lg:p-0"
         >
           {sections.map(([id, name]) => (
             <a
@@ -368,7 +376,7 @@ function AdminForm({ data }: { data: SettingsData }) {
                 key={g.name}
                 id={`s-${id}`}
                 aria-labelledby={`t-${id}`}
-                className="mb-6 scroll-mt-20 rounded-xl border bg-card p-5 shadow-xs"
+                className="mb-6 scroll-mt-28 xl:scroll-mt-20 rounded-xl border bg-card p-5 shadow-xs"
               >
                 <div className="mb-4">
                   <h2 id={`t-${id}`} className="flex flex-wrap items-center gap-2 text-lg font-semibold">
@@ -384,7 +392,7 @@ function AdminForm({ data }: { data: SettingsData }) {
                 {g.name === 'Kura' ? (
                   // U4: Kura's settings fold once Kura answers.
                   <Collapsible defaultOpen={!data.kura.version}>
-                    <CollapsibleTrigger className="group mb-3 flex min-h-11 cursor-pointer items-center gap-1 text-base md:min-h-9">
+                    <CollapsibleTrigger className="group mb-3 flex min-h-11 cursor-pointer items-center gap-1 text-sm md:min-h-9">
                       <ChevronRightIcon className="size-4 transition-transform group-data-[panel-open]:rotate-90" />
                       {data.kura.version ? 'Kura settings' : 'Kura settings (to fix)'}
                     </CollapsibleTrigger>
@@ -400,31 +408,15 @@ function AdminForm({ data }: { data: SettingsData }) {
             id="s-categories"
             title="Kura categories"
             meta="As of the last run."
-            className="scroll-mt-20"
+            className="scroll-mt-28 xl:scroll-mt-20"
           >
             {data.categories.length ? (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="pl-5">Name</TableHead>
-                    <TableHead>Label</TableHead>
-                    <TableHead className="text-right">Level</TableHead>
-                    <TableHead className="pr-5">Replaced by</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {data.categories.map((c) => (
-                    <TableRow key={c.name}>
-                      <TableCell className="pl-5 font-medium">{c.name}</TableCell>
-                      <TableCell>{c.label}</TableCell>
-                      <TableCell className="text-right tabular-nums">
-                        {c.level} · {c.level_label}
-                      </TableCell>
-                      <TableCell className="pr-5">{c.replaced_by ?? ''}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+              <DataTable
+                columns={CATEGORIES}
+                rows={data.categories}
+                rowKey={(c) => c.name}
+                initial={{ head: 'Name', desc: false }}
+              />
             ) : (
               <Empty title="No run yet">Categories are read from Kura at each run.</Empty>
             )}

@@ -1,9 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
+import { type Column, DataTable } from '../components/data-table.tsx';
 import { useFlash } from '../components/shell.tsx';
 import { Button } from '../components/ui/button.tsx';
 import { NativeSelect, NativeSelectOption } from '../components/ui/native-select.tsx';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table.tsx';
 import { Banner, Empty, Failed, Loading, PageHead, Panel } from '../components/ui.tsx';
 import { get, message, post } from '../lib/api.ts';
 import type { CategoryRef, Note, Notes } from '../lib/types.ts';
@@ -25,7 +25,7 @@ function Confidence({ n }: { n: Note }) {
   );
 }
 
-// Accept the proposal, keep the current category, or set another one: written to Kura as « human ».
+// The choice of the user, written to Kura at the click: no run and no LLM in between.
 function Actions({ n, categories }: { n: Note; categories: CategoryRef[] }) {
   const qc = useQueryClient();
   const flash = useFlash();
@@ -37,21 +37,30 @@ function Actions({ n, categories }: { n: Note; categories: CategoryRef[] }) {
     onError: (e) => flash({ kind: 'err', text: message(e) }),
     onSettled: () => qc.invalidateQueries(),
   });
+  const proposal = n.proposed && n.proposed !== n.current ? n.proposed : null;
   return (
-    <div className="flex flex-wrap items-center justify-end gap-2">
-      {n.proposed && n.proposed !== n.current && (
-        <Button size="sm" disabled={m.isPending} onClick={() => m.mutate({ action: 'accept' })}>
-          Accept {n.proposed}
+    <div className="grid max-w-xs gap-2" aria-busy={m.isPending}>
+      {proposal && (
+        <Button
+          size="sm"
+          className="w-full"
+          disabled={m.isPending}
+          title={`Write ${proposal} to Kura now, as your classification`}
+          onClick={() => m.mutate({ action: 'accept' })}
+        >
+          <span className="truncate">Accept {proposal}</span>
         </Button>
       )}
       {n.current && (
         <Button
           size="sm"
           variant="outline"
+          className="w-full"
           disabled={m.isPending}
+          title={`Confirm ${n.current} in Kura now, as your classification`}
           onClick={() => m.mutate({ action: 'keep' })}
         >
-          Keep {n.current}
+          <span className="truncate">Keep {n.current}</span>
         </Button>
       )}
       <form
@@ -63,6 +72,7 @@ function Actions({ n, categories }: { n: Note; categories: CategoryRef[] }) {
       >
         <NativeSelect
           size="sm"
+          className="w-auto min-w-0 flex-1"
           aria-label={`Other category for ${n.path}`}
           required
           value={other}
@@ -75,10 +85,22 @@ function Actions({ n, categories }: { n: Note; categories: CategoryRef[] }) {
             </NativeSelectOption>
           ))}
         </NativeSelect>
-        <Button type="submit" size="sm" variant="outline" disabled={m.isPending}>
-          Set
+        <Button
+          type="submit"
+          size="sm"
+          variant="outline"
+          disabled={m.isPending}
+          title="Write the chosen category to Kura now, as your classification"
+        >
+          Apply
         </Button>
       </form>
+      {m.isError && (
+        <span className="text-xs font-semibold text-destructive" title={message(m.error)}>
+          Not applied: see the message above
+        </span>
+      )}
+      {m.isPending && <span className="text-xs text-muted-foreground">Writing to Kura…</span>}
     </div>
   );
 }
@@ -110,7 +132,63 @@ function Proposal({ n }: { n: Note }) {
   );
 }
 
-const PATH = 'max-w-[28ch] font-medium break-words whitespace-normal';
+// The same columns and widths on every list of notes, so that they line up.
+const note: Column<Note> = {
+  head: 'Note',
+  width: '24%',
+  className: 'font-medium',
+  sort: (n) => n.path,
+  cell: (n) => n.path,
+};
+const current = (head: string): Column<Note> => ({
+  head,
+  width: '12%',
+  sort: (n) => n.current,
+  cell: (n) => n.current ?? '—',
+});
+const proposal: Column<Note> = {
+  head: 'Proposal',
+  width: '12%',
+  sort: (n) => n.proposed,
+  cell: (n) => <Proposal n={n} />,
+};
+const confidence: Column<Note> = {
+  head: 'Confidence',
+  width: '10%',
+  num: true,
+  sort: (n) => n.confidence,
+  cell: (n) => <Confidence n={n} />,
+};
+const why: Column<Note> = {
+  head: 'Why',
+  width: '22%',
+  sort: (n) => [...n.motives.map((m) => m.text), n.reason ?? ''].join(' '),
+  cell: (n) => (
+    <>
+      <Tags n={n} />
+      <Reason text={n.reason} />
+    </>
+  ),
+};
+const actions = (categories: CategoryRef[]): Column<Note> => ({
+  head: 'Your choice',
+  width: '20%',
+  cell: (n) => <Actions n={n} categories={categories} />,
+});
+
+function NotesTable({ columns, rows }: { columns: Column<Note>[]; rows: Note[] }) {
+  return (
+    <DataTable
+      fit
+      columns={columns}
+      rows={rows}
+      rowKey={(n) => n.path}
+      initial={{ head: 'Note', desc: false }}
+    />
+  );
+}
+
+const EFFECT = 'A click writes your choice to Kura at once, without the LLM.';
 
 export function ReviewPage() {
   const review = useNotes('review');
@@ -121,50 +199,19 @@ export function ReviewPage() {
       document.getElementById('errors')?.scrollIntoView();
   }, [errors.data]);
   if (review.isError) return <Failed error={review.error} />;
+  if (errors.isError) return <Failed error={errors.error} />;
   if (!review.data || !errors.data) return <Loading />;
   const cats = review.data.categories;
   return (
     <>
-      <PageHead
-        title="Review queue"
-        meta="Your choice is written to Kura as a human classification: Classy will never change it."
-      />
+      <PageHead title="Review queue" meta={`${EFFECT} Classy will never change it.`} />
       {!cats.length && <Banner tone="info">No run yet: categories are known after the first run.</Banner>}
       <Panel title="To review" count={review.data.rows.length}>
         {review.data.rows.length ? (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="pl-5">Note</TableHead>
-                <TableHead>Current</TableHead>
-                <TableHead>Proposal</TableHead>
-                <TableHead className="text-right">Confidence</TableHead>
-                <TableHead>Why</TableHead>
-                <TableHead className="pr-5 text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {review.data.rows.map((n) => (
-                <TableRow key={n.path} className="align-top">
-                  <TableCell className={`pl-5 ${PATH}`}>{n.path}</TableCell>
-                  <TableCell>{n.current ?? '—'}</TableCell>
-                  <TableCell>
-                    <Proposal n={n} />
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    <Confidence n={n} />
-                  </TableCell>
-                  <TableCell className="min-w-[24ch]">
-                    <Tags n={n} />
-                    <Reason text={n.reason} />
-                  </TableCell>
-                  <TableCell className="pr-5">
-                    <Actions n={n} categories={cats} />
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+          <NotesTable
+            columns={[note, current('Current'), proposal, confidence, why, actions(cats)]}
+            rows={review.data.rows}
+          />
         ) : (
           <Empty title="Nothing to review">Notes Classy is unsure about appear here.</Empty>
         )}
@@ -172,39 +219,31 @@ export function ReviewPage() {
 
       <Panel
         id="errors"
+        className="scroll-mt-28"
         title="Errors"
         count={errors.data.rows.length}
         meta="Retried automatically at each run. You can also classify them yourself."
       >
         {errors.data.rows.length ? (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="pl-5">Note</TableHead>
-                <TableHead>Current</TableHead>
-                <TableHead>Error</TableHead>
-                <TableHead>Since</TableHead>
-                <TableHead className="pr-5 text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {errors.data.rows.map((n) => (
-                <TableRow key={n.path} className="align-top">
-                  <TableCell className={`pl-5 ${PATH}`}>{n.path}</TableCell>
-                  <TableCell>{n.current ?? '—'}</TableCell>
-                  <TableCell className="whitespace-normal">
+          <NotesTable
+            columns={[
+              note,
+              current('Current'),
+              {
+                head: 'Error',
+                width: '30%',
+                sort: (n) => [n.action ?? '', ...n.motives.map((m) => m.text)].join(' '),
+                cell: (n) => (
+                  <>
                     {n.action} <Tags n={n} error />
-                  </TableCell>
-                  <TableCell>
-                    <time>{n.since}</time>
-                  </TableCell>
-                  <TableCell className="pr-5">
-                    <Actions n={n} categories={cats} />
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+                  </>
+                ),
+              },
+              { head: 'Since', width: '14%', sort: (n) => n.since, cell: (n) => <time>{n.since}</time> },
+              actions(cats),
+            ]}
+            rows={errors.data.rows}
+          />
         ) : (
           <Empty title="No error">Notes Classy could not classify appear here.</Empty>
         )}
@@ -221,42 +260,14 @@ export function DisagreementsPage() {
     <>
       <PageHead
         title="Disagreements with your classifications"
-        meta="Classy never overwrites your classification. Keep yours, or accept the proposal."
+        meta={`Classy never overwrites your classification: keep yours, or accept the proposal. ${EFFECT}`}
       />
       <Panel title="Disagreements" count={q.data.rows.length}>
         {q.data.rows.length ? (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="pl-5">Note</TableHead>
-                <TableHead>Yours</TableHead>
-                <TableHead>Proposal</TableHead>
-                <TableHead className="text-right">Confidence</TableHead>
-                <TableHead>Why</TableHead>
-                <TableHead className="pr-5 text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {q.data.rows.map((n) => (
-                <TableRow key={n.path} className="align-top">
-                  <TableCell className={`pl-5 ${PATH}`}>{n.path}</TableCell>
-                  <TableCell>{n.current ?? '—'}</TableCell>
-                  <TableCell>
-                    <Proposal n={n} />
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    <Confidence n={n} />
-                  </TableCell>
-                  <TableCell className="min-w-[24ch]">
-                    <Reason text={n.reason} />
-                  </TableCell>
-                  <TableCell className="pr-5">
-                    <Actions n={n} categories={q.data.categories} />
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+          <NotesTable
+            columns={[note, current('Yours'), proposal, confidence, why, actions(q.data.categories)]}
+            rows={q.data.rows}
+          />
         ) : (
           <Empty title="No disagreement">
             When Classy proposes another category than yours, it appears here.

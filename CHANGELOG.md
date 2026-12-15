@@ -4,6 +4,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [Sem
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-15
+### Added
+- Every table sorts by a click on a column name: ascending, then descending, with an arrow on the sorted column.
+
+### Changed
+- Review and Disagreements: each button says what it does, the result stays in sight after a click ("saved in Kura as your classification"), and "Set" becomes "Apply". As before, a click writes to Kura at once, without the LLM.
+- A refused choice says why and what to do (note edited since the last run, moved, read-only, quota, Kura unreachable…), and the note is marked in the list.
+- Text in fields: 14 px on a computer, 16 px on phones and tablets; 44 px targets on every touch screen.
+
+### Fixed
+- Review, Disagreements and Runs: the tables fit their card; below 1024 px, each note of Review and Disagreements shows as a block.
+- The menu lines up with the left edge of the content again, icon on the left, theme and log out on the right.
+- Other pages keep answering while Kura writes a choice made in Review.
+
 ## [2.0.2] - 2026-12-15
 ### Fixed
 - A note whose classification does not change is never written, so its etag stays valid for the other agents:

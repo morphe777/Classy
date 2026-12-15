@@ -3,6 +3,7 @@ defences, review actions, Administration. The same rules as the former server-re
 
 from __future__ import annotations
 
+import asyncio
 import re
 import time
 
@@ -199,9 +200,11 @@ def test_review_accept_writes_human_classification(env):
     rows = client.get(f"{API}/notes?status=review").json()["rows"]
     assert rows[0]["path"] == "a.md"
     assert {"code": "less_sensitive", "text": "Proposal less sensitive than current"} in rows[0]["motives"]
+    llm_calls = runner.classifier.llm.calls
     r = classify(client, path="a.md", action="accept")
-    assert r.json()["message"] == "a.md → Technical (your classification)."
+    assert r.json()["message"] == "a.md → Technical: saved in Kura as your classification."
     assert kura.notes["a.md"].category == "Technical" and kura.notes["a.md"].class_source == "human"
+    assert runner.classifier.llm.calls == llm_calls  # D-39: a human choice never goes through the LLM
     assert client.get(f"{API}/notes?status=review").json()["rows"] == []
 
 
@@ -225,7 +228,9 @@ def test_review_conflict_is_explained(env):
     kura.notes["a.md"].content = "edited in Obsidian"
     login(client)
     r = classify(client, path="a.md", action="accept")
-    assert r.status_code == 409 and "changed in the vault" in r.json()["message"]
+    message = r.json()["message"]
+    assert r.status_code == 409 and message.startswith("Not applied to a.md. The note was edited")  # the cause
+    assert "Run now" in message  # and what to do
     assert kura.notes["a.md"].category == "Health"
 
 
@@ -486,3 +491,49 @@ def test_openapi_describes_the_api(env):
     login(client)
     paths = client.get(f"{API}/openapi.json").json()["paths"]
     assert {r.path for r in ROUTES if r.path.startswith(API)} - {f"{API}/openapi.json"} <= set(paths)
+
+
+def test_D39_the_server_keeps_answering_while_kura_writes_a_human_choice(env):
+    """The write ran in the event loop: every page froze until Kura answered."""
+    client, db, kura, runner = env
+    kura.notes = {"a.md": FakeNote("x", "Health", "classifier")}
+    runner.classifier.llm.rule = lambda u, n: "Technical"
+    runner.run("manual")
+    login(client)
+    in_loop = []
+    write = kura.set_classification
+
+    def spy(*args):
+        try:
+            asyncio.get_running_loop()
+            in_loop.append(True)
+        except RuntimeError:
+            in_loop.append(False)
+        return write(*args)
+
+    kura.set_classification = spy
+    assert classify(client, path="a.md", action="accept").status_code == 200
+    assert in_loop == [False]
+
+
+@pytest.mark.parametrize(
+    ("code", "cause"),
+    [("not_found", "moved, renamed or deleted"), ("forbidden", "read-only folder"), ("rate_limited", "quota"),
+     ("unauthorized", "token"), ("invalid_argument", "front matter"), ("brand_new", "code: brand_new")],
+)  # fmt: skip
+def test_D39_each_refusal_gives_its_cause(env, code, cause):
+    client, db, kura, runner = env
+    kura.notes = {"a.md": FakeNote("x", "Health", "classifier")}
+    runner.classifier.llm.rule = lambda u, n: "Technical"
+    runner.run("manual")
+    login(client)
+
+    def refuse(*_):
+        raise KuraError(code, "refus")
+
+    kura.set_classification = refuse
+    r = classify(client, path="a.md", action="accept")
+    assert (
+        r.status_code == 502 and r.json()["message"].startswith("Not applied to a.md.") and cause in r.json()["message"]
+    )
+    assert len(client.get(f"{API}/notes?status=review").json()["rows"]) == 1  # still to review

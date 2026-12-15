@@ -268,3 +268,103 @@ def test_first_launch_setup_then_settings(first_launch, page):
     tip.wait_for(state="hidden")
     page.set_viewport_size({"width": 375, "height": 800})
     assert page.evaluate("document.documentElement.scrollWidth") <= 375
+
+
+def log_in(page, base):
+    page.goto(base + "/")
+    page.fill("#password", PASSWORD)
+    page.click("main button[type=submit]")
+    page.locator("[data-tile]").first.wait_for()
+
+
+WIDE = """[...document.querySelectorAll('[data-slot=table-container]')]
+    .filter(e => e.scrollWidth > e.clientWidth).map(e => e.closest('section')?.innerText.slice(0, 30))"""
+
+
+def test_D39_menu_lines_up_with_the_content_and_tables_fit(server, page):
+    """The menu starts at the left edge of the cards (lost in 2.0.0); no table is wider than its card."""
+    base, _, runner = server
+    stats = {"done": 208, "to_classify": 1208, "written": 104, "review": 31, "renamed": 12, "duration_s": 12770}
+    run_id = runner.db.start_run("reclassify_all", "2026-12-31T22:10:00+01:00", {"model": "qwen3.5:9b"})
+    runner.db.end_run(run_id, "2026-12-31T23:10:00+01:00", "incomplete", stats, "ollama unreachable: ConnectError")
+    log_in(page, base)
+    for width in (768, 1024, 1280, 1440, 1920):
+        page.set_viewport_size({"width": width, "height": 900})
+        for name in ("/review", "/disagreements", "/runs", "/admin"):
+            page.goto(base + name)
+            page.locator("main table").first.wait_for()
+            nav = page.locator("nav[aria-label=Main] a").first.bounding_box()
+            head = page.locator("main h1").bounding_box()
+            assert abs(nav["x"] - head["x"]) <= 1, (width, name)
+            brand = page.locator("header a", has_text="Classy").bounding_box()
+            right = page.locator("header button", has_text="Log out").bounding_box()
+            assert brand["x"] < 30 and right["x"] + right["width"] > width - 30
+            if width >= 1280:
+                assert brand["x"] + brand["width"] <= nav["x"]  # one line, nothing overlaps
+            heads = [h.bounding_box() for h in page.locator("main thead").first.locator("th:visible").all()]
+            for a, b in zip(heads, heads[1:], strict=False):
+                assert a["x"] + a["width"] <= b["x"] + 1 or b["y"] > a["y"], (width, name)
+            shot(page, f"{width}{name.replace('/', '-')}")
+            if name != "/runs" or width >= 1280:
+                assert page.evaluate(WIDE) == [], (width, name)
+
+
+def test_D39_columns_sort_up_then_down(server, page):
+    base, *_ = server
+    log_in(page, base)
+    page.goto(base + "/runs")
+    table = page.locator("section", has=page.get_by_role("heading", name="Notes by status")).last.locator("table")
+    counts = lambda: [int(x) for x in table.locator("tbody td:last-child").all_inner_texts()]  # noqa: E731
+    head = table.get_by_role("columnheader", name="Notes")
+    table.wait_for()
+    head.get_by_role("button").click()
+    assert counts() == sorted(counts()) and head.get_attribute("aria-sort") == "ascending"
+    head.get_by_role("button").click()
+    assert counts() == sorted(counts(), reverse=True) and head.get_attribute("aria-sort") == "descending"
+    page.goto(base + "/review")
+    note = page.get_by_role("columnheader", name="Note").first
+    note.wait_for()
+    assert note.get_attribute("aria-sort") == "ascending"
+    paths = lambda: page.locator("tbody").first.locator("td:first-child").all_inner_texts()  # noqa: E731
+    before = paths()
+    note.get_by_role("button").click()
+    assert len(before) == 3 and paths() == before[::-1]
+
+
+def test_D39_field_text_14px_on_a_computer_16px_on_touch(server, browser):
+    base, *_ = server
+    for touch, size, height in ((False, "14px", 40), (True, "16px", 44)):
+        ctx = browser.new_context(viewport={"width": 1180, "height": 820}, has_touch=touch, is_mobile=touch)
+        page = ctx.new_page()
+        log_in(page, base)
+        page.goto(base + "/admin")
+        page.locator("#model").wait_for()
+        for field in ("#model", "#ollama_url"):
+            assert page.locator(field).evaluate("e => getComputedStyle(e).fontSize") == size
+            assert page.locator(field).bounding_box()["height"] == height
+        ctx.close()
+
+
+def test_D39_result_of_a_click_far_down_the_list_is_in_sight(server, page):
+    base, kura, _ = server
+    page.set_viewport_size({"width": 1280, "height": 420})
+    log_in(page, base)
+    page.goto(base + "/review")
+    page.locator("tr", has_text="old-doctor.md").get_by_role("button", name="Accept Personal").click()
+    status = page.locator("[role=status]")
+    status.wait_for()
+    assert "saved in Kura" in status.inner_text()
+    assert page.evaluate("window.scrollY") > 0
+    box = status.bounding_box()
+    assert 56 <= box["y"] and box["y"] + box["height"] <= 420
+    shot(page, "review-after-click", full_page=False)
+    note = kura.notes["Archives/Projects/old-doctor.md"]
+    assert (note.category, note.class_source) == ("Personal", "human")
+
+    # A refusal says why and what to do, and the note stays in the list, marked.
+    kura.notes["Archives/Projects/infra.md"].content = "edited in Obsidian"
+    row = page.locator("tr", has_text="infra.md")
+    row.get_by_role("button", name="Keep Health").click()
+    row.get_by_text("Not applied: see the message above").wait_for()
+    assert "The note was edited after Classy last read it" in status.inner_text()
+    shot(page, "review-refused", full_page=False)
