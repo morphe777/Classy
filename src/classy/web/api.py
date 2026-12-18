@@ -257,7 +257,7 @@ def build_router(
 
     @r.get("/home")
     def home_data() -> dict[str, Any]:
-        h = home.build(db, db.catalog(), status.next_run())
+        h = home.build(db, db.catalog(), status.next_run(), db.get_meta(META_LAST_CHECK), runner.now().date())
         return asdict(h)
 
     @r.get("/notes")

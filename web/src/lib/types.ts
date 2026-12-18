@@ -28,28 +28,18 @@ export interface Changelog {
   history_url: string | null;
 }
 
-export interface Tile {
-  label: string;
-  value: string;
-  sub: string;
-  href: string;
-  tone: '' | 'ok' | 'warn' | 'bad';
-}
-
-export interface Bar {
-  label: string;
-  value: number;
-  text: string;
-  title: string;
-  share: number;
-}
-
+// GET /home: raw figures (src/classy/web/home.py); the page writes the words and draws.
 export interface Home {
-  tiles: Tile[];
-  categories: Bar[];
-  speed: Bar[];
-  volume: Bar[];
-  agreement: Bar[];
+  counts: { ok: number; review: number; disagreement: number; error: number };
+  total: number;
+  settled: number;
+  speed: { s_per_note: number; run_id: number } | null;
+  last_run: { id: number; status: string; when: string } | null;
+  next_run: string | null;
+  last_check: string | null;
+  categories: { name: string; level: number | null; count: number }[];
+  agreement: { all: number; majority: number; none: number } | null;
+  runs: { id: number; when: string; status: string; done: number; s_per_note: number | null }[];
 }
 
 export interface Note {

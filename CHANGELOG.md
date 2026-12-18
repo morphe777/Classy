@@ -4,6 +4,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [Sem
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-18
+### Changed
+- Home, redesigned with the same figures:
+  - one "To review" tile with a ring of the settled notes and a "Start review" button; "Nothing to review" when there is none;
+  - Disagreements and Errors say "✓ none", or what is left to do;
+  - one "Runs" tile for the last run (its status icon) and the next one;
+  - a pill under the title when no schedule is enabled, or when the last run failed;
+  - categories by sensitivity, from the least to the most contrasted blue, with their share of the notes;
+  - the agreement of the passes as one bar, with the unanimous share;
+  - one "Last runs" chart instead of two: speed as the bar, notes classified below each run; a run with fewer than 5 notes is drawn faded, its speed being less reliable.
+- New colours, light and dark, on every page, in the same blue; Geist Mono for run numbers and axes.
+- Menu in groups, with an orange count on Review and Disagreements when there is something to do.
+- Pages are 1180 px wide at most; the menu sits on its own line below 1440 px.
+
 ## [2.2.0] - 2026-12-18
 ### Added
 - A scheduled run first asks Kura what changed in the last hour (one light call). Nothing new since its last full read, and that read is less than an hour old: it stops there. The whole list of notes is still read at least every hour, which also retries notes in error.

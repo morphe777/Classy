@@ -459,16 +459,15 @@ def test_u6_context_above_the_model_maximum_is_refused(env, status):
 
 
 # -- Home, front, icons ---------------------------------------------------------------------------
-def test_h1_home_tiles_link_to_their_pages(env):
+def test_h1_home_gives_raw_figures(env):
     client, db, kura, runner = env
     kura.notes = {"a.md": FakeNote("x", "Health", "classifier"), "b.md": FakeNote("docker")}
     runner.classifier.llm.rule = lambda u, n: "Technical"
     runner.run("manual")
     login(client)
     data = client.get(f"{API}/home").json()
-    hrefs = {t["label"]: t["href"] for t in data["tiles"]}
-    assert hrefs["Errors"] == "/review#errors" and hrefs["To review"] == "/review"
-    assert data["categories"] and data["agreement"]
+    assert data["total"] == 2 and data["last_run"]["status"] == "success" and data["runs"][0]["done"] == 2
+    assert {c["name"]: c["level"] for c in data["categories"]}["Health"] == 4 and data["agreement"]["all"] == 2
 
 
 def test_front_is_served_as_built_for_every_page(env):

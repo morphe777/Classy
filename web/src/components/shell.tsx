@@ -25,7 +25,7 @@ export function ThemeToggle() {
     <Button
       variant="outline"
       size="icon"
-      className="rounded-full"
+      className="md:size-[38px] pointer-coarse:size-11"
       title={`Theme: ${LABEL[theme]} (click to change)`}
       aria-label={`Theme: ${LABEL[theme]}, click to change`}
       onClick={() => setTheme(nextTheme())}
@@ -44,17 +44,25 @@ export function useOverview() {
   });
 }
 
-const NAV: [string, string, (c: Record<string, number>) => number | null][] = [
-  ['/', 'Home', () => null],
-  ['/review', 'Review', (c) => (c.review ?? 0) + (c.error ?? 0)],
-  ['/disagreements', 'Disagreements', (c) => c.disagreement ?? 0],
-  ['/runs', 'Runs', () => null],
-  ['/admin', 'Administration', () => null],
+// The menu in groups (Home | the notes to settle | runs and settings), split by a thin line.
+type NavItem = [string, string, (c: Record<string, number>) => number];
+const NONE = () => 0;
+const NAV: NavItem[][] = [
+  [['/', 'Home', NONE]],
+  [
+    // Errors are listed under Review (D-20): its count includes them.
+    ['/review', 'Review', (c) => (c.review ?? 0) + (c.error ?? 0)],
+    ['/disagreements', 'Disagreements', (c) => c.disagreement ?? 0],
+  ],
+  [
+    ['/runs', 'Runs', NONE],
+    ['/admin', 'Administration', NONE],
+  ],
 ];
 
-// The content and the menu share this box, so their left edges always line up. From 1280 px, its side
-// margins leave room in the bar for the icon (left) and the theme and log out buttons (right).
-export const PAGE = 'mx-auto w-full max-w-[1508px] px-4 sm:px-6 xl:px-32';
+// The content and the menu share this box (1180 px of content at most), so their left edges always line up.
+// From 1440 px, its side margins leave room in the bar for the icon (left) and the theme and log out buttons (right).
+export const PAGE = 'mx-auto w-full max-w-[1228px] px-4 sm:px-6';
 
 export function AppShell({ children }: { children: ReactNode }) {
   const qc = useQueryClient();
@@ -87,38 +95,50 @@ export function AppShell({ children }: { children: ReactNode }) {
       >
         Skip to content
       </a>
-      <header className="sticky top-0 z-40 border-b bg-bar">
-        <div className="relative flex flex-wrap items-center justify-between xl:min-h-14">
+      <header className="sticky top-0 z-40 border-b bg-card">
+        <div className="relative flex flex-wrap items-center justify-between min-[1440px]:min-h-14">
           <Link
             to="/"
-            className="flex min-h-14 items-center gap-2 pl-4 text-lg font-bold tracking-tight sm:pl-6 xl:absolute xl:inset-y-0 xl:left-0 xl:pl-4"
+            className="flex min-h-14 items-center gap-2 pl-4 text-[17px] font-[650] tracking-tight sm:pl-6 min-[1440px]:absolute min-[1440px]:inset-y-0 min-[1440px]:left-0 min-[1440px]:pl-4"
           >
             <img src="/images/icon.svg" alt="" width="26" height="26" />
             Classy
           </Link>
-          <nav aria-label="Main" className={cn(PAGE, 'order-last flex gap-1 overflow-x-auto max-xl:pb-1')}>
-            {NAV.map(([to, label, badge]) => {
-              const n = badge(counts);
-              const here = path === to;
-              return (
-                <Link
-                  key={to}
-                  to={to}
-                  aria-current={here ? 'page' : undefined}
-                  className={cn(
-                    'flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-transparent px-3 text-sm whitespace-nowrap text-muted-foreground hover:text-foreground md:min-h-9 pointer-coarse:min-h-11',
-                    here && 'border-border bg-background font-semibold text-primary shadow-xs',
-                  )}
-                >
-                  {label}
-                  {n !== null && <span className="text-xs font-semibold text-foreground">{n}</span>}
-                </Link>
-              );
-            })}
+          <nav
+            aria-label="Main"
+            className={cn(PAGE, 'order-last flex flex-wrap items-center gap-1 max-[1439px]:pb-2')}
+          >
+            {NAV.map((group, g) => (
+              <div key={group[0][0]} className="flex flex-wrap items-center gap-1">
+                {g > 0 && <span aria-hidden="true" className="mx-1.5 h-5 w-px bg-border" />}
+                {group.map(([to, label, badge]) => {
+                  const n = badge(counts);
+                  const here = path === to;
+                  return (
+                    <Link
+                      key={to}
+                      to={to}
+                      aria-current={here ? 'page' : undefined}
+                      className={cn(
+                        'flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg px-3 text-sm whitespace-nowrap text-muted-foreground hover:bg-muted hover:text-foreground md:min-h-[38px] pointer-coarse:min-h-11',
+                        here && 'bg-accent font-semibold text-primary hover:bg-accent hover:text-primary',
+                      )}
+                    >
+                      {label}
+                      {n > 0 && (
+                        <span className="min-w-5 rounded-full bg-warning px-1.5 text-center text-xs font-semibold text-on-warning tabular-nums">
+                          {n}
+                        </span>
+                      )}
+                    </Link>
+                  );
+                })}
+              </div>
+            ))}
           </nav>
-          <div className="flex items-center pr-4 xl:absolute xl:inset-y-0 xl:right-0 xl:pr-2">
+          <div className="flex items-center gap-2 pr-4 sm:pr-6 min-[1440px]:absolute min-[1440px]:inset-y-0 min-[1440px]:right-0 min-[1440px]:pr-4">
             <ThemeToggle />
-            <Button variant="link" className="px-2" onClick={logout}>
+            <Button variant="outline" className="md:h-[38px] pointer-coarse:h-11" onClick={logout}>
               Log out
             </Button>
           </div>
@@ -141,7 +161,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         )}
         {flash && (
           // Stays in sight while the page scrolls: the result of a click far down a list must be seen.
-          <div className="sticky top-28 z-30 xl:top-16">
+          <div className="sticky top-28 z-30 min-[1440px]:top-16">
             <Banner tone={flash.kind} role="status">
               {flash.text}
             </Banner>

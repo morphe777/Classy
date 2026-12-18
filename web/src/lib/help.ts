@@ -42,20 +42,15 @@ export const HELP = {
   categories: 'The categories of Kura, **as of the last run**. A higher level is more sensitive.',
   chartCategories: 'Number of notes per category, with its **level**: higher = more sensitive.',
   chartAgreement: 'Number of notes by how many **passes** of the LLM chose the proposal.',
-  chartSpeed: '**Seconds per note** for each run: lower is faster.',
-  chartVolume: 'Number of notes classified by each run.',
+  lastRuns:
+    'Speed = run duration / notes classified. Runs with few notes include fixed costs (index reading), so their speed is less reliable.',
 };
 
-export const TILE_HELP: Record<string, string> = {
-  Notes: 'Notes known to Classy. *Settled* = nothing left to do on them.',
-  'To review': 'Notes Classy is unsure about: **your choice is needed**.',
-  Disagreements: 'Notes for which Classy proposes another category than **yours**. Yours stays.',
-  Errors: 'Notes that could not be read or classified: to fix or check. Retried at least every hour.',
-  Speed: 'Average time per note, over the last measured run.',
-  'Last run': `How the last run ended.
-
-- **Green**: complete.
-- **Orange**: stopped before the end, the next run does the rest.
-- **Red**: failed.`,
-  'Next run': 'The next scheduled run, in Paris time. Schedules are set in *Administration*.',
+export const TILE_HELP = {
+  review:
+    'Notes Classy is unsure about: **your choice is needed**. *Settled* = notes that need no human decision.',
+  disagreements: 'Notes for which Classy proposes another category than **yours**. Yours stays.',
+  errors: 'Notes that could not be read or classified: to fix or check. Retried at least every hour.',
+  speed: 'Average time per note, over the last measured run.',
+  runs: 'Last and next scheduled run. Next run is empty when no cron is enabled in Administration.',
 };

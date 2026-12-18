@@ -1,4 +1,5 @@
-"""Home page (H1-H3): KPI tiles and the figures of the charts, computed from the base. Pure, for tests."""
+"""Home page (H1-H3): the figures of the tiles and the charts, computed from the base. Pure, for tests.
+Raw figures only: the front writes the words and draws (Home redesign, 2.3.0)."""
 
 from __future__ import annotations
 
@@ -12,35 +13,53 @@ RUNS_SHOWN = 14
 
 
 @dataclass(frozen=True)
-class Tile:
-    label: str
-    value: str
-    sub: str = ""
-    href: str = ""
-    tone: str = ""  # "", ok, warn, bad: a state, never decoration
+class Speed:
+    s_per_note: float
+    run_id: int
 
 
 @dataclass(frozen=True)
-class Bar:
-    label: str
-    value: float
-    text: str  # written at the end of the bar
-    title: str  # hover
-    share: float = 0.0  # 0..1 of the largest bar
+class LastRun:
+    id: int
+    status: str
+    when: str  # "today 14:30", Paris time
+
+
+@dataclass(frozen=True)
+class CategoryCount:
+    name: str
+    level: int | None  # from Kura's catalog; None for a category Kura no longer lists
+    count: int
+
+
+@dataclass(frozen=True)
+class Agreement:
+    all: int
+    majority: int
+    none: int
+
+
+@dataclass(frozen=True)
+class RunPoint:
+    id: int
+    when: str  # "2026-12-31 23:10", Paris time
+    status: str
+    done: int  # notes classified
+    s_per_note: float | None  # None when no note was classified
 
 
 @dataclass(frozen=True)
 class Home:
-    tiles: list[Tile]
-    categories: list[Bar]
-    speed: list[Bar]
-    volume: list[Bar]
-    agreement: list[Bar]
-
-
-def _scaled(bars: list[Bar]) -> list[Bar]:
-    top = max((b.value for b in bars), default=0) or 1
-    return [Bar(b.label, b.value, b.text, b.title, b.value / top) for b in bars]
+    counts: dict[str, int]  # notes by status: ok, review, disagreement, error
+    total: int
+    settled: int  # notes with status ok: nothing left to do on them
+    speed: Speed | None  # the last measured run
+    last_run: LastRun | None
+    next_run: str | None  # "tomorrow 03:00", or None when no schedule is enabled
+    last_check: str | None  # last scheduled check of Kura (D-44)
+    categories: list[CategoryCount]  # most sensitive first, then by name
+    agreement: Agreement | None  # None before the first vote
+    runs: list[RunPoint]  # oldest first: one series for speed and volume
 
 
 def day_label(day: date, today: date) -> str:
@@ -64,100 +83,34 @@ def seconds_per_note(run: RunRow) -> float | None:
     return round(dur / done, 1) if done and dur else None
 
 
-def build(db: Database, catalog: list[Category], next_run: str | None) -> Home:
+def build(db: Database, catalog: list[Category], next_run: str | None, last_check: str | None, today: date) -> Home:
     counts = db.status_counts()
     total = sum(counts.values())
     runs = db.runs(50)
     last = runs[0] if runs else None
     measured = next((r for r in runs if seconds_per_note(r)), None)
 
-    tiles = [
-        Tile("Notes", str(total), f"{counts.get('ok', 0) * 100 // total}% settled" if total else "no run yet", "/runs"),
-        Tile(
-            "To review",
-            str(counts.get("review", 0)),
-            "",
-            "/review",
-            "warn" if counts.get("review") else "",
-        ),
-        Tile(
-            "Disagreements",
-            str(counts.get("disagreement", 0)),
-            "",
-            "/disagreements",
-            "warn" if counts.get("disagreement") else "",
-        ),
-        Tile(
-            "Errors",
-            str(counts.get("error", 0)),
-            "",
-            "/review#errors",
-            "bad" if counts.get("error") else "",
-        ),
-    ]
-    if measured:
-        spn = seconds_per_note(measured) or 0
-        tiles.append(Tile("Speed", f"{spn:g} s/note", f"{3600 / spn:.0f} notes/hour, run #{measured.id}", "/runs"))
-    else:
-        tiles.append(Tile("Speed", "—", "after a first run", "/runs"))
-    if last:
-        tone = {"success": "ok", "running": "", "incomplete": "warn", "interrupted": "warn"}.get(last.status, "bad")
-        left = max(last.stats.get("to_classify", 0) - last.stats.get("done", 0), 0)
-        sub = _when(last.started_at) + (f" · {left} left" if left and last.status != "running" else "")
-        tiles.append(Tile("Last run", last.status, sub, "/runs", tone))
-    else:
-        tiles.append(Tile("Last run", "—", "none yet", "/runs"))
-    if next_run:
-        day, _, rest = next_run.partition(" ")  # "2027-01-01 03:00 CET": the hour as value, the day below
-        hour, _, zone = rest.partition(" ")
-        tiles.append(Tile("Next run", hour or day, f"{day} {zone}".strip() if hour else "", "/admin"))
-    else:
-        tiles.append(Tile("Next run", "none", "no schedule enabled", "/admin"))
+    level = {c.name.lower(): c.level for c in catalog}
+    cats = [CategoryCount(name, level.get(name.lower()), n) for name, n in db.category_counts().items()]
+    cats.sort(key=lambda c: (-(c.level if c.level is not None else -1), c.name))
 
-    level = {c.name.lower(): c for c in catalog}
-    cats = sorted(
-        db.category_counts().items(),
-        key=lambda kv: (-(level[kv[0].lower()].level if kv[0].lower() in level else -1), kv[0]),
-    )
-    categories = [
-        Bar(
-            f"{name} · {level[name.lower()].level}" if name.lower() in level else name,
-            n,
-            str(n),
-            f"{name}: {n} note{'s' if n != 1 else ''} ({n * 100 / total:.0f}%)",
-        )
-        for name, n in cats
-    ]
-
-    shown = [r for r in reversed(runs[:RUNS_SHOWN]) if r.status != "running"]
-    speed = [
-        Bar(
-            f"#{r.id}",
-            per,
-            f"{per:g}",
-            f"Run #{r.id}, {_when(r.started_at)}: {per:g} s/note ({r.config.get('model', '?')})",
-        )
-        for r in shown
-        if (per := seconds_per_note(r))
-    ]
-    volume = [
-        Bar(
-            f"#{r.id}",
-            r.stats.get("done", 0),
-            str(r.stats.get("done", 0)),
-            f"Run #{r.id}, {_when(r.started_at)}: {r.stats.get('done', 0)} notes classified, {r.status}",
-        )
-        for r in shown
-    ]
-
-    buckets = {"All passes agree": 0, "Majority": 0, "No majority": 0}
+    buckets = [0, 0, 0]  # all passes agree, majority, no majority
     for v in db.votes():
         top, n = max(v.values()), sum(v.values())
-        key = "All passes agree" if top == n else ("Majority" if top * 2 > n else "No majority")
-        buckets[key] += 1
-    voted = sum(buckets.values())
-    agreement = [
-        Bar(k, n, str(n), f"{k}: {n} note{'s' if n != 1 else ''} ({n * 100 / voted:.0f}%)") for k, n in buckets.items()
-    ] if voted else []  # fmt: skip
+        buckets[0 if top == n else (1 if top * 2 > n else 2)] += 1
 
-    return Home(tiles, _scaled(categories), _scaled(speed), _scaled(volume), _scaled(agreement))
+    shown = [r for r in reversed(runs[:RUNS_SHOWN]) if r.status != "running"]
+    return Home(
+        counts={k: counts.get(k, 0) for k in ("ok", "review", "disagreement", "error")},
+        total=total,
+        settled=counts.get("ok", 0),
+        speed=Speed(seconds_per_note(measured) or 0, measured.id) if measured else None,
+        last_run=LastRun(last.id, last.status, short_when(last.started_at, today)) if last else None,
+        next_run=short_when(next_run, today) if next_run else None,
+        last_check=short_when(last_check, today) if last_check else None,
+        categories=cats,
+        agreement=Agreement(*buckets) if sum(buckets) else None,
+        runs=[
+            RunPoint(r.id, _when(r.started_at), r.status, r.stats.get("done", 0), seconds_per_note(r)) for r in shown
+        ],
+    )

@@ -299,7 +299,7 @@ def test_D39_menu_lines_up_with_the_content_and_tables_fit(server, page):
             brand = page.locator("header a", has_text="Classy").bounding_box()
             right = page.locator("header button", has_text="Log out").bounding_box()
             assert brand["x"] < 30 and right["x"] + right["width"] > width - 30
-            if width >= 1280:
+            if width >= 1440:  # 2.3.0: content of 1180 px at most, the header holds on one line from 1440 px
                 assert brand["x"] + brand["width"] <= nav["x"]  # one line, nothing overlaps
             heads = [h.bounding_box() for h in page.locator("main thead").first.locator("th:visible").all()]
             for a, b in zip(heads, heads[1:], strict=False):
@@ -400,6 +400,7 @@ def test_D40_run_history_one_line_per_run(server, page):
 
 
 def test_D40_home_tiles_hold_their_value_and_show_the_status_as_an_icon(server, page):
+    """2.3.0: the last run's status is an icon in the Runs tile; a failed run adds a red pill to the title."""
     base, _, runner = server
     log_in(page, base)
     names = {"success": "Success", "incomplete": "Incomplete", "interrupted": "Interrupted", "failed": "Failed"}
@@ -407,15 +408,95 @@ def test_D40_home_tiles_hold_their_value_and_show_the_status_as_an_icon(server, 
         stats = {"done": 31, "to_classify": 1208, "duration_s": 12770}  # 411.9 s/note: a long value
         run_id = runner.db.start_run("scheduled", "2026-12-31T22:10:00+01:00", {"model": "m"})
         runner.db.end_run(run_id, "2026-12-31T23:10:00+01:00", status, stats, None)
-        for width in (375, 1024, 1280, 1440):
+        for width in (375, 820, 1024, 1180, 1440):
             page.set_viewport_size({"width": width, "height": 900})
             page.goto(base + "/")
-            tile = page.locator("[data-tile='Last run']")
+            tile = page.locator("section[aria-label=Indicators] > div", has=page.locator("[data-tile='Runs']"))
             tile.wait_for()
-            assert tile.locator("[role=img]").get_attribute("aria-label").startswith(label)
+            assert tile.locator("[role=img]").first.get_attribute("aria-label").startswith(label)
             over = "es => es.filter(e => e.scrollWidth > e.clientWidth).map(e => e.innerText)"
-            assert page.locator("[data-tile], [data-tile] > span").evaluate_all(over) == [], (status, width)
+            tiles = "section[aria-label=Indicators] > div"
+            # Texts only: the « i » has a wider, invisible hit area (D-41).
+            cards = page.locator(f"{tiles}, {tiles} [data-tile], {tiles} span:not([data-help], [data-help] *)")
+            assert cards.evaluate_all(over) == [], (status, width, cards.evaluate_all(over))
+            assert (page.get_by_role("link", name="Last run failed").count() == 1) == (status == "failed")
         shot(page, f"home-{status}")
+
+
+def test_home_last_runs_one_series_few_notes_faded(server, page):
+    """2.3.0: one column per run, speed as the bar, notes classified below; fewer than 5 notes = faded bar."""
+    base, _, runner = server
+    for done, dur in ((229, 6824.2), (0, 3), (1, 25)):
+        run_id = runner.db.start_run("manual", "2026-12-31T22:10:00+01:00", {"model": "m"})
+        runner.db.end_run(run_id, "2026-12-31T23:10:00+01:00", "success", {"done": done, "duration_s": dur}, None)
+    log_in(page, base)
+    chart = page.locator("figure")
+    assert chart.get_attribute("aria-label") == "4 runs; last run #4: 25 s/note"
+    bars = {c.get_attribute("data-run"): c.locator("[data-bar]") for c in chart.locator("li[data-run]").all()}
+    assert bars["1"].count() == 0  # the fixture's run: no duration under the fixed clock, so no speed
+    assert bars["2"].get_attribute("data-bar") == "full" and bars["3"].count() == 0  # no note, no bar
+    assert bars["4"].get_attribute("data-bar") == "faded"
+    chart.locator("li[data-run='2']").hover()
+    tip = chart.locator("li[data-run='2'] [role=tooltip]")
+    assert " ".join(tip.inner_text().split()) == "#2 · 229 notes · 29.8 s/note 2026-12-31 22:10"
+
+
+@pytest.fixture
+def quiet(tmp_path):
+    """Everything settled, no schedule enabled: the states at 0 of Home."""
+    db = Database(tmp_path / "classy.db")
+    auth.set_password(db, PASSWORD)
+    kura = FakeKura(CATS, {"infra.md": FakeNote("docker"), "tools.md": FakeNote("git")})
+    runner = Runner(db, kura, Classifier(ScriptedLlm(lambda u, n: "Technical"), "m", 3, 8192), ListAlerter(), 0.67,
+                    "", now)  # fmt: skip
+    runner.run("manual")
+    status = Status(lambda: ("0.6.0", None), lambda: "0.13.0", lambda: None)
+    store = SettingsStore(db)
+    store.save(Settings(kura_url="https://kura.test/mcp", kura_token="kura_x"))
+    app = create_app(Boot(secure_cookies=False), db, runner, status, store)
+    yield from serve(app, kura, runner)
+
+
+def test_home_states_at_zero_and_no_schedule(quiet, page):
+    base, *_ = quiet
+    log_in(page, base)
+    page.set_viewport_size({"width": 1180, "height": 900})
+    tiles = page.locator("section[aria-label=Indicators]")
+    review = tiles.locator("> div", has=page.locator("[data-tile='To review']"))
+    assert review.get_by_text("Nothing to review").count() == 1 and review.get_by_text("Start review").count() == 0
+    assert "2 of 2 settled" in review.inner_text() and "100%" in review.inner_text()
+    for name in ("Disagreements", "Errors"):
+        assert "✓ none" in tiles.locator("> div", has=page.locator(f"[data-tile='{name}']")).inner_text(), name
+    runs = tiles.locator("> div", has=page.locator("[data-tile='Runs']"))
+    assert runs.get_by_role("img", name="No schedule").count() == 1 and "none" in runs.inner_text()
+    nav = page.locator("nav[aria-label=Main]")
+    assert nav.inner_text().split() == ["Home", "Review", "Disagreements", "Runs", "Administration"]  # no 0 badge
+    pill = page.get_by_role("link", name="No schedule enabled")
+    assert page.get_by_role("link", name="Last run failed").count() == 0
+    shot(page, "home-quiet")
+    pill.click()
+    page.wait_for_url("**/admin#s-schedule")
+
+
+def test_home_screens_light_and_dark(server, page):
+    """Screenshots for review at 1180 and 820 px (iPad), light and dark; no horizontal overflow."""
+    base, _, runner = server
+    for done, dur in ((229, 6824), (180, 4300), (2, 90), (41, 900), (0, 4), (12, 260), (95, 1890)):
+        run_id = runner.db.start_run("scheduled", "2026-12-31T20:10:00+01:00", {"model": "m"})
+        runner.db.end_run(run_id, "2026-12-31T21:10:00+01:00", "success", {"done": done, "duration_s": dur}, None)
+    log_in(page, base)
+    dark = "document.documentElement.classList.contains('dark')"
+    toggle = page.locator("button[aria-label^='Theme']")
+    toggle.click()  # auto → light
+    for theme in ("light", "dark"):
+        assert page.evaluate(dark) == (theme == "dark")
+        for width in (1180, 820):
+            page.set_viewport_size({"width": width, "height": 900})
+            page.goto(base + "/")
+            page.locator("figure").wait_for()
+            assert page.evaluate("document.documentElement.scrollWidth") <= width, (theme, width)
+            shot(page, f"home-{width}-{theme}")
+        toggle.click()  # light → dark
 
 
 def test_D41_explanations_are_in_the_i_never_a_tab_stop(server, page):
@@ -423,7 +504,7 @@ def test_D41_explanations_are_in_the_i_never_a_tab_stop(server, page):
     base, *_ = server
     log_in(page, base)
     page.set_viewport_size({"width": 1440, "height": 900})
-    expected = {"/": 7 + 4, "/review": 2, "/disagreements": 1, "/runs": 4}
+    expected = {"/": 5 + 3, "/review": 2, "/disagreements": 1, "/runs": 4}  # Home: 5 tiles, 3 cards
     for name, count in expected.items():
         page.goto(base + name)
         page.locator("main h1").wait_for()
@@ -433,9 +514,9 @@ def test_D41_explanations_are_in_the_i_never_a_tab_stop(server, page):
         assert helps.evaluate_all("es => es.every(e => e.tabIndex === -1)")
         shot(page, f"help{name.replace('/', '-')}")
     page.goto(base + "/")
-    tile = page.locator("div:has(> [data-tile='Last run'])")
+    tile = page.locator("section[aria-label=Indicators] > div", has=page.locator("[data-tile='Runs']"))
     tile.get_by_role("button", name="Help").hover()
-    page.locator("[data-slot=popover-content]", has_text="Orange").wait_for()
+    page.locator("[data-slot=popover-content]", has_text="Next run is empty").wait_for()
     shot(page, "help-tile", full_page=False)
     tile.get_by_role("button", name="Help").click()
     assert page.url == base + "/"  # the « i » does not follow the link of its tile

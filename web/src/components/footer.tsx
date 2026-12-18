@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from './ui/dialog.ts
 // Classy's state: last run (a soft check or cross), last scheduled check (D-44) and next run. Anything wrong links to the page that explains it.
 
 const POLL_MS = 5 * 60_000;
-const alert = 'font-medium text-danger-text hover:underline';
+const alert = 'font-medium text-destructive hover:underline';
 
 function runState(overview: Overview | undefined): [string, ReactNode][] {
   if (!overview) return [];
@@ -32,7 +32,7 @@ function runState(overview: Overview | undefined): [string, ReactNode][] {
       'last',
       <span key="last" className="inline-flex items-center gap-1">
         Last run {last.when}
-        <CheckIcon className="size-3.5 stroke-3 text-success-soft" role="img" aria-label="success" />
+        <CheckIcon className="size-3.5 stroke-3 text-success" role="img" aria-label="success" />
       </span>,
     ]);
   else if (last)
@@ -40,7 +40,7 @@ function runState(overview: Overview | undefined): [string, ReactNode][] {
       'last',
       <Link key="last" to="/runs" className={`inline-flex items-center gap-1 ${alert}`}>
         Last run {last.when}
-        <XIcon className="size-3.5 stroke-3 text-danger-soft" role="img" aria-label={last.status} />
+        <XIcon className="size-3.5 stroke-3 text-destructive" role="img" aria-label={last.status} />
         {last.status}
       </Link>,
     ]);

@@ -15,9 +15,9 @@ import { cn } from '@/lib/utils';
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover.tsx';
 
 // The same icons wherever a run is shown. Each status has its own shape: colour is never the only clue.
-const GREEN = 'text-green-600 dark:text-green-400';
-const ORANGE = 'text-orange-600 dark:text-orange-400';
-const RED = 'text-red-600 dark:text-red-400';
+const GREEN = 'text-success';
+const ORANGE = 'text-warning';
+const RED = 'text-destructive';
 const STATUS: Record<string, [string, LucideIcon, string]> = {
   success: ['Success', CircleCheckIcon, GREEN],
   incomplete: ['Incomplete: the next run does the rest', CircleAlertIcon, ORANGE],
