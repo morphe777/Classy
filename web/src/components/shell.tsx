@@ -60,8 +60,9 @@ const NAV: NavItem[][] = [
   ],
 ];
 
-// The content and the menu share this box (1180 px of content at most), so their left edges always line up.
-// From 1440 px, its side margins leave room in the bar for the icon (left) and the theme and log out buttons (right).
+// The header and the content share this box (1180 px of content at most): the icon starts at the content's left edge,
+// log out ends at its right edge. From 1024 px the menu sits between them on one line; below, on its own line,
+// lined up with the content.
 export const PAGE = 'mx-auto w-full max-w-[1228px] px-4 sm:px-6';
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -96,17 +97,17 @@ export function AppShell({ children }: { children: ReactNode }) {
         Skip to content
       </a>
       <header className="sticky top-0 z-40 border-b bg-card">
-        <div className="relative flex flex-wrap items-center justify-between min-[1440px]:min-h-14">
+        <div className={cn(PAGE, 'flex flex-wrap items-center gap-x-6')}>
           <Link
             to="/"
-            className="flex min-h-14 items-center gap-2 pl-4 text-[17px] font-[650] tracking-tight sm:pl-6 min-[1440px]:absolute min-[1440px]:inset-y-0 min-[1440px]:left-0 min-[1440px]:pl-4"
+            className="flex min-h-14 shrink-0 items-center gap-2 text-[17px] font-[650] tracking-tight"
           >
             <img src="/images/icon.svg" alt="" width="26" height="26" />
             Classy
           </Link>
           <nav
             aria-label="Main"
-            className={cn(PAGE, 'order-last flex flex-wrap items-center gap-1 max-[1439px]:pb-2')}
+            className="order-last flex w-full flex-wrap items-center gap-1 pb-2 lg:order-none lg:w-auto lg:flex-1 lg:pb-0"
           >
             {NAV.map((group, g) => (
               <div key={group[0][0]} className="flex flex-wrap items-center gap-1">
@@ -136,7 +137,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               </div>
             ))}
           </nav>
-          <div className="flex items-center gap-2 pr-4 sm:pr-6 min-[1440px]:absolute min-[1440px]:inset-y-0 min-[1440px]:right-0 min-[1440px]:pr-4">
+          <div className="ml-auto flex shrink-0 items-center gap-2">
             <ThemeToggle />
             <Button variant="outline" className="md:h-[38px] pointer-coarse:h-11" onClick={logout}>
               Log out
@@ -161,7 +162,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         )}
         {flash && (
           // Stays in sight while the page scrolls: the result of a click far down a list must be seen.
-          <div className="sticky top-28 z-30 min-[1440px]:top-16">
+          <div className="sticky top-28 z-30 lg:top-16">
             <Banner tone={flash.kind} role="status">
               {flash.text}
             </Banner>

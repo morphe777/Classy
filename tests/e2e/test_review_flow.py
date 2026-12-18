@@ -282,25 +282,31 @@ WIDE = """[...document.querySelectorAll('[data-slot=table-container]')]
 
 
 def test_D39_menu_lines_up_with_the_content_and_tables_fit(server, page):
-    """The menu starts at the left edge of the cards (lost in 2.0.0); no table is wider than its card."""
+    """The header lines up with the content: one line from 1024 px, else the menu below at the cards' left edge
+    (lost in 2.0.0); no table is wider than its card."""
     base, _, runner = server
     stats = {"done": 208, "to_classify": 1208, "written": 104, "review": 31, "renamed": 12, "duration_s": 12770}
     run_id = runner.db.start_run("reclassify_all", "2026-12-31T22:10:00+01:00", {"model": "qwen3.5:9b"})
     runner.db.end_run(run_id, "2026-12-31T23:10:00+01:00", "incomplete", stats, "ollama unreachable: ConnectError")
     log_in(page, base)
-    for width in (768, 1024, 1280, 1440, 1920):
+    for width in (768, 820, 1024, 1180, 1280, 1440, 1920):
         page.set_viewport_size({"width": width, "height": 900})
         for name in ("/review", "/disagreements", "/runs", "/admin"):
             page.goto(base + name)
             page.locator("main table").first.wait_for()
             nav = page.locator("nav[aria-label=Main] a").first.bounding_box()
+            last = page.locator("nav[aria-label=Main] a").last.bounding_box()
             head = page.locator("main h1").bounding_box()
-            assert abs(nav["x"] - head["x"]) <= 1, (width, name)
             brand = page.locator("header a", has_text="Classy").bounding_box()
             right = page.locator("header button", has_text="Log out").bounding_box()
-            assert brand["x"] < 30 and right["x"] + right["width"] > width - 30
-            if width >= 1440:  # 2.3.0: content of 1180 px at most, the header holds on one line from 1440 px
-                assert brand["x"] + brand["width"] <= nav["x"]  # one line, nothing overlaps
+            # The header shares the content's box: icon on its left edge, log out on its right edge.
+            assert abs(brand["x"] - head["x"]) <= 1 and abs(right["x"] + right["width"] - (width - head["x"])) <= 1
+            mid = lambda b: b["y"] + b["height"] / 2  # noqa: E731
+            if width >= 1024:  # 2.3.1: one line from 1024 px (iPad landscape), nothing overlaps
+                assert abs(mid(nav) - mid(brand)) <= 2 and abs(mid(nav) - mid(right)) <= 2, (width, name)
+                assert brand["x"] + brand["width"] <= nav["x"] and last["x"] + last["width"] <= right["x"]
+            else:  # menu on its own line, lined up with the content
+                assert abs(nav["x"] - head["x"]) <= 1 and nav["y"] > brand["y"] + brand["height"] - 1, (width, name)
             heads = [h.bounding_box() for h in page.locator("main thead").first.locator("th:visible").all()]
             for a, b in zip(heads, heads[1:], strict=False):
                 assert a["x"] + a["width"] <= b["x"] + 1 or b["y"] > a["y"], (width, name)

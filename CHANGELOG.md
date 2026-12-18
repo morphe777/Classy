@@ -4,6 +4,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [Sem
 
 ## [Unreleased]
 
+## [2.3.1] - 2026-12-18
+### Fixed
+- The menu sits on the same line as the icon and the theme and log out buttons from 1024 px (iPad landscape); below, it goes on its own line. The header lines up with the edges of the content.
+
 ## [2.3.0] - 2026-12-18
 ### Changed
 - Home, redesigned with the same figures:
