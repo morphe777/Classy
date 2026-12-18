@@ -13,6 +13,7 @@ export interface Overview {
   run: { id: number; done?: number; to_classify?: number } | null;
   footer: {
     last_run: { id: number; status: string; when: string } | null;
+    last_check: string | null;
     next_run: string | null;
   };
 }

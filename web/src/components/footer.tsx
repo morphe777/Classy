@@ -8,7 +8,7 @@ import { Markdown } from './markdown.tsx';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from './ui/dialog.tsx';
 
 // Footer of the web admins (dev skill): "<App> <version> · <commit>", then the app's own state.
-// Classy's state: last run (a soft check or cross) and next run. Anything wrong links to the page that explains it.
+// Classy's state: last run (a soft check or cross), last scheduled check (D-44) and next run. Anything wrong links to the page that explains it.
 
 const POLL_MS = 5 * 60_000;
 const alert = 'font-medium text-danger-text hover:underline';
@@ -24,7 +24,7 @@ function runState(overview: Overview | undefined): [string, ReactNode][] {
         </Link>,
       ],
     ];
-  const { last_run: last, next_run: next } = overview.footer;
+  const { last_run: last, last_check: check, next_run: next } = overview.footer;
   const parts: [string, ReactNode][] = [];
   if (overview.busy) parts.push(['busy', <span key="busy">Run in progress</span>]);
   else if (last?.status === 'success')
@@ -44,6 +44,7 @@ function runState(overview: Overview | undefined): [string, ReactNode][] {
         {last.status}
       </Link>,
     ]);
+  if (check) parts.push(['check', <span key="check">Checked {check}</span>]);
   parts.push([
     'next',
     next ? (

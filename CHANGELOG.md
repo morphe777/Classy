@@ -4,6 +4,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [Sem
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-18
+### Added
+- A scheduled run first asks Kura what changed in the last hour (one light call). Nothing new since its last full read, and that read is less than an hour old: it stops there. The whole list of notes is still read at least every hour, which also retries notes in error.
+- Footer: when Classy last checked Kura on schedule.
+
+### Changed
+- A scheduled run that changed nothing (no note classified, renamed or purged) no longer leaves a line in the run history. Manual runs and failed runs are always kept.
+- Alerts: scheduled runs that keep failing send one message when they start failing and one when they work again, instead of one per failed slot.
+
 ## [2.1.0] - 2026-12-15
 ### Added
 - Every table sorts by a click on a column name: ascending, then descending, with an arrow on the sorted column.

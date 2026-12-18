@@ -43,6 +43,8 @@ class FakeKura:
         self.writes: list[dict[str, Any]] = []
         self.fail_read: dict[str, KuraError] = {}
         self.change_before_write: set[str] = set()  # simulate a human edit between read and write
+        self.events: list[dict[str, Any]] = []  # Kura's change log, as list_changes gives it
+        self.truncated = False
 
     def list_categories(self) -> list[Category]:
         self.calls.append(("list_categories", None))
@@ -56,6 +58,12 @@ class FakeKura:
             cat = by.get((n.category or "").lower())
             out.append(IndexItem(p, n.hash, n.category, n.class_source, cat is None or cat.replaced_by is not None))
         return out
+
+    def list_changes(self, hours: int, limit: int) -> dict[str, Any]:
+        """Every note with its hash stands for 'created/updated' dates: any edit changes the answer."""
+        self.calls.append(("list_changes", hours))
+        notes = [{"path": p, "updated_at": n.hash} for p, n in sorted(self.notes.items())]
+        return {"since": f"now-{hours}h", "notes": notes, "events": list(self.events), "truncated": self.truncated}
 
     def read_note(self, path: str) -> NoteContent:
         self.calls.append(("read_note", path))
@@ -81,6 +89,7 @@ class FakeKura:
             raise KuraError("forbidden", "Classification validated by a human.")
         canon = next(c.name for c in self.categories if c.name.lower() == category.lower())
         n.category, n.class_source = canon, source
+        self.events.append({"kind": "category_set", "path": path, "by": "classy"})
         self.writes.append({"path": path, "category": canon, "confidence": confidence, "source": source})
         return {"path": path, "category": canon, "class_source": source, "hash": n.hash}
 

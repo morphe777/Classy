@@ -23,7 +23,7 @@ from classy.db import Database, NoteRow, RunRow
 from classy.domain.categories import Catalog
 from classy.kura import KuraError, explain_failure
 from classy.llm import ModelInfo
-from classy.runner import NotConfigured, RunBusy, Runner
+from classy.runner import META_LAST_CHECK, NotConfigured, RunBusy, Runner
 from classy.web import auth, changelog, home
 from classy.web import help as helptext
 
@@ -232,10 +232,11 @@ def build_router(
         }
 
     def footer() -> dict[str, Any]:
-        """Last and next run for the footer, labelled in the user's zone (today, yesterday…)."""
+        """Last run, last scheduled check (D-44) and next run for the footer, labelled in Paris time."""
         today = runner.now().date()
-        last, nxt = db.last_run(), status.next_run()
+        last, nxt, check = db.last_run(), status.next_run(), db.get_meta(META_LAST_CHECK)
         return {
+            "last_check": home.short_when(check, today) if check else None,
             "last_run": {"id": last.id, "status": last.status, "when": home.short_when(last.started_at, today)}
             if last
             else None,

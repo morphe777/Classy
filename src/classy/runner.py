@@ -16,6 +16,7 @@ from classy.alerts import AlertPort, run_failed_message, run_summary_message
 from classy.classifier import Classifier, render_note
 from classy.db import Database, NoteRow, RunningError
 from classy.domain.categories import Catalog, Category, most_sensitive
+from classy.domain.changes import LIMIT, WINDOW_HOURS, fingerprint, must_read_index
 from classy.domain.decision import Current, Decision, Motive, Proposal, Status, decide
 from classy.domain.sync import IndexItem, plan
 from classy.kura import KuraError, KuraPort
@@ -24,6 +25,9 @@ from classy.llm import LlmError, LlmTimeout, LlmUnavailable
 log = logging.getLogger("classy.runner")
 
 ALERT_STATUSES = ("review", "disagreement", "error")
+META_CHANGES = "changes_fingerprint"  # D-43: list_changes fingerprint taken before the last full read
+META_FULL_READ = "full_read_at"  # D-43: when that full read started
+META_LAST_CHECK = "scheduled_last_check"  # D-44: last successful scheduled run, kept in history or not
 
 
 class RunBusy(Exception):
@@ -139,7 +143,7 @@ class Runner:
         t0 = time.monotonic()
         log.info("run started", extra={"run_id": run_id, "kind": kind})
         try:
-            stats = self._execute(run_id, kind == "reclassify_all")
+            stats = self._execute(run_id, kind)
         except RunAborted as e:
             status, error = e.status, str(e)
             stats = dict(self.progress)
@@ -150,6 +154,10 @@ class Runner:
         finally:
             stats["duration_s"] = round(time.monotonic() - t0, 1)
             self.db.end_run(run_id, self._ts(), status, stats, error)
+            if kind == "scheduled" and status == "success":
+                self.db.set_meta(META_LAST_CHECK, self._ts())
+                if _nothing_done(stats):  # D-44: a scheduled run that changed nothing is not kept
+                    self.db.delete_run(run_id)
             self.current_run = None
             self._lock.release()
         log.info("run ended", extra={"run_id": run_id, "status": status, **_flat(stats)})
@@ -157,8 +165,14 @@ class Runner:
         return RunResult(run_id, status, stats, error)
 
     # -- the run --------------------------------------------------------------------------
-    def _execute(self, run_id: int, reclassify_all: bool) -> dict[str, Any]:
+    def _execute(self, run_id: int, kind: str) -> dict[str, Any]:
+        started = self.now()
+        fp: str | None = None
         try:
+            if kind == "scheduled":  # D-43: one light call first
+                fp = fingerprint(self.kura.list_changes(WINDOW_HOURS, LIMIT))
+                if not must_read_index(fp, self.db.get_meta(META_CHANGES), self._full_read_at(), started):
+                    return {}
             categories = self.kura.list_categories()
             index = self.kura.list_index()
         except KuraError as e:
@@ -174,7 +188,7 @@ class Runner:
         self.db.set_meta("catalog", json.dumps([c.__dict__ for c in categories]))  # for the review UI
         fallback = self._fallback(catalog)
 
-        p = plan(index, self.db.known(), reclassify_all)
+        p = plan(index, self.db.known(), kind == "reclassify_all")
         for old, new in p.renames:
             self.db.rename(old, new)
         self.db.purge(p.purges)
@@ -198,7 +212,14 @@ class Runner:
             counts[outcome] += 1
             self.progress = {**self.progress, "done": self.progress["done"] + 1, **counts}
             self.db.update_run_stats(run_id, self.progress)
+        if kind == "scheduled":  # D-43: the next scheduled runs compare with what Kura reported before this read
+            self.db.set_meta(META_CHANGES, fp or "")
+            self.db.set_meta(META_FULL_READ, started.isoformat())
         return dict(self.progress)
+
+    def _full_read_at(self) -> datetime | None:
+        raw = self.db.get_meta(META_FULL_READ)
+        return datetime.fromisoformat(raw) if raw else None
 
     def _fallback(self, catalog: Catalog) -> Category:
         if not catalog.active:
@@ -399,8 +420,20 @@ class Runner:
         except Exception:  # an alert failure must not hide the run result; it is logged
             log.exception("alert failed", extra={"run_id": run_id})
 
+    def notify(self, text: str) -> None:
+        """Sends an alert outside a run (D-45). A failure is logged, never raised."""
+        try:
+            self.alerts.send(text)
+        except Exception:
+            log.exception("alert failed")
+
     def _ts(self) -> str:
         return self.now().isoformat(timespec="seconds")
+
+
+def _nothing_done(stats: dict[str, Any]) -> bool:
+    """D-44: no note to classify, renamed or purged."""
+    return not (stats.get("to_classify") or stats.get("renamed") or stats.get("purged"))
 
 
 def _keep_alerted(row: NoteRow, previous: NoteRow | None) -> NoteRow:

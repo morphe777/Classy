@@ -3,7 +3,8 @@ slot; a missed slot (service stopped) is caught up at start. The slot counts as 
 D-26: a schedule changed in Administration starts from its next slot (no catch-up of a slot that the
 change itself creates); no run while Classy is not configured.
 D-28: several crons; only the enabled ones count. The slot of the moment is the latest slot of any of
-them; none enabled = no scheduled run."""
+them; none enabled = no scheduled run.
+D-45: one alert when scheduled runs start failing, one when they succeed again (an outage, not each slot)."""
 
 from __future__ import annotations
 
@@ -22,7 +23,7 @@ log = logging.getLogger("classy.scheduler")
 
 RETRY_EVERY = timedelta(hours=1)
 META_DONE = "scheduled_slot_done"  # ISO time of the last slot that succeeded
-META_FAILED = "scheduled_slot_failed"  # ISO time of the slot whose failure was already alerted
+META_OUTAGE = "scheduled_outage_since"  # D-45: ISO time of the first failed scheduled run of an outage, "" = none
 
 
 Crons = str | Sequence[str]
@@ -125,19 +126,27 @@ class Scheduler:
             self.db.set_meta(META_DONE, slot.isoformat())
             return None
         self._last_attempt = now
-        first_failure = self.db.get_meta(META_FAILED) != slot.isoformat()
+        outage = self.db.get_meta(META_OUTAGE) or ""
         try:
-            res = self.runner.run("scheduled", alert_failure=first_failure)
+            res = self.runner.run("scheduled", alert_failure=not outage)
         except RunBusy:  # a manual run is going on: try again at the next tick
             self._last_attempt = None
             return None
         if res.status == "success":
             self.db.set_meta(META_DONE, slot.isoformat())
-        elif first_failure:
-            self.db.set_meta(META_FAILED, slot.isoformat())  # the runner alerted it; retries stay silent
+            if outage:
+                self.db.set_meta(META_OUTAGE, "")
+                self.runner.notify(back_to_normal_message(datetime.fromisoformat(outage)))
+        elif not outage:
+            self.db.set_meta(META_OUTAGE, now.isoformat())  # the runner alerted it; next failures stay silent
         else:
             log.info("scheduled run failed again", extra={"slot": slot.isoformat(), "status": res.status})
         return res.status
+
+
+def back_to_normal_message(since: datetime) -> str:
+    """D-45: end of an outage, its start in Paris time."""
+    return f"Classy — scheduled runs back to normal (failing since {since.astimezone(ZONE):%d-%m-%Y %H:%M})"
 
 
 def _valid(crons: Crons) -> list[str]:

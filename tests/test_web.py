@@ -323,10 +323,22 @@ def test_footer_last_and_next_run_in_the_user_zone(env):
     """The clock is 31 Dec 23:30 in Paris: the next run on 1 Jan is "tomorrow", not a UTC day."""
     client, _, _, runner = env
     login(client)
-    assert client.get(f"{API}/overview").json()["footer"] == {"last_run": None, "next_run": "tomorrow 03:00"}
+    assert client.get(f"{API}/overview").json()["footer"] == {
+        "last_run": None,
+        "last_check": None,
+        "next_run": "tomorrow 03:00",
+    }
     runner.run("manual")
     last = client.get(f"{API}/overview").json()["footer"]["last_run"]
     assert (last["status"], last["when"]) == ("success", "today 23:30")
+
+
+def test_D44_footer_shows_the_last_scheduled_check_even_when_the_run_is_not_kept(env):
+    client, db, _, runner = env
+    login(client)
+    runner.run("scheduled")  # empty vault: nothing done, so no line in the history
+    footer = client.get(f"{API}/overview").json()["footer"]
+    assert footer["last_run"] is None and footer["last_check"] == "today 23:30"
 
 
 def test_footer_whats_new_from_the_shipped_changelog(env):

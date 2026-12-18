@@ -31,7 +31,14 @@ At each run (scheduled at night, or the *Run now* / *Reclassify all* buttons), o
 
 Resuming after a stop is implicit: each note is saved as soon as it is processed, and the next run only
 does the rest. A note for which Ollama times out goes to error and the run goes on; notes in error are
-retried last at the next run. Ollama stopped: the run ends `incomplete` and resumes at the next one.
+retried last at the next run that reads the whole list. Ollama stopped: the run ends `incomplete` and resumes at the next one.
+
+Scheduled runs can be frequent (every minute):
+- a scheduled run first asks Kura what changed in the last hour (`list_changes`); same answer as at the last full
+  read, and that read is less than an hour old → it stops there, after one call;
+- a scheduled run that changed nothing (no note classified, renamed or purged) is not kept in the history;
+  the footer shows the last check;
+- an outage alerts once when scheduled runs start failing, and once when they work again.
 
 ## Interface
 
@@ -42,7 +49,7 @@ retried last at the next run. Ollama stopped: the run ends `incomplete` and resu
   page says why: the next run reads the note again.
 - **Runs**, **Administration**. Every table sorts by a click on a column name.
 - Automatic, light or dark theme: button at the top right.
-- Footer: version (click: what's new), commit, last and next run.
+- Footer: version (click: what's new), commit, last run, last scheduled check and next run.
 
 All days and hours are **Paris time** (Europe/Paris).
 

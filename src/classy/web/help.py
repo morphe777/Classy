@@ -24,8 +24,14 @@ Folded once Kura answers; it opens again when Kura is unreachable.""",
 
 - Hours are **Paris time** (Europe/Paris), summer time included.
 - A run started by hand (*Run now*) ignores these schedules.
-- A failed scheduled run is retried **every hour** until the next slot.""",
+- A failed scheduled run is retried **every hour** until the next slot.
+- A scheduled run first asks Kura **what changed**: nothing new, and the whole list was read
+  less than an hour ago → it stops there.
+- A scheduled run that changed nothing is **not kept** in the history;
+  the footer shows when Classy last checked.""",
     "group:Alerts": """One Telegram message per run, **only when there is something new**: counts and note paths.
+
+Scheduled runs that keep failing: **one** message when they start failing, **one** when they work again.
 
 Never a reason from the LLM nor an excerpt of a note.""",
     "group:Logs": """One JSON line per event on the container's output, and to Graylog if set.

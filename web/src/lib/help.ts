@@ -15,12 +15,13 @@ export const HELP = {
   review: `Notes Classy is unsure about. ${CHOICE}`,
   errors: `Notes Classy could not read or classify.
 
-- **Retried** automatically at each run, after the others.
+- **Retried** automatically at each run that reads the whole list, after the others (at least every hour).
 - You can also classify them yourself.`,
   disagreements: `Notes **you** classified, for which Classy proposes another category. Yours stays in place until you decide. ${CHOICE}`,
   runs: `A run reads the list of notes from Kura and classifies **what is new or changed**.
 
-- **Run now**: the same as a scheduled run, at once.
+- **Run now**: reads the whole list at once.
+- A **scheduled run** first asks Kura what changed, and stops there when nothing did (the whole list is still read every hour). If it changed nothing, it leaves no line here.
 - **Reclassify all**: every note again, even unchanged (long). Your *human* classifications stay.`,
   byStatus: `Where each note stands in Classy.
 
@@ -49,7 +50,7 @@ export const TILE_HELP: Record<string, string> = {
   Notes: 'Notes known to Classy. *Settled* = nothing left to do on them.',
   'To review': 'Notes Classy is unsure about: **your choice is needed**.',
   Disagreements: 'Notes for which Classy proposes another category than **yours**. Yours stays.',
-  Errors: 'Notes that could not be read or classified: to fix or check. Retried at each run.',
+  Errors: 'Notes that could not be read or classified: to fix or check. Retried at least every hour.',
   Speed: 'Average time per note, over the last measured run.',
   'Last run': `How the last run ended.
 

@@ -1,6 +1,6 @@
 """Kura client: MCP tools over JSON-RPC/HTTP (D-02). Kura is stateless and answers in JSON.
 
-Only four tools are used: list_categories, list_notes_index, read_note, set_classification.
+Tools used: list_categories, list_notes_index, read_note, set_classification, and list_changes (D-43).
 """
 
 from __future__ import annotations
@@ -53,6 +53,8 @@ class KuraPort(Protocol):
     def list_categories(self) -> list[Category]: ...
 
     def list_index(self) -> list[IndexItem]: ...
+
+    def list_changes(self, hours: int, limit: int) -> dict[str, Any]: ...
 
     def read_note(self, path: str) -> NoteContent: ...
 
@@ -186,6 +188,10 @@ class KuraClient:
             cursor = data.get("next_cursor")
             if not cursor:
                 return items
+
+    def list_changes(self, hours: int, limit: int) -> dict[str, Any]:
+        """D-43: notes and events changed in the last `hours`, as Kura gives them."""
+        return self.call("list_changes", {"hours": hours, "limit": limit})
 
     def read_note(self, path: str) -> NoteContent:
         data = self.call("read_note", {"path": path})

@@ -238,6 +238,11 @@ class Database:
         with self.tx() as c:
             c.execute("UPDATE runs SET stats = ? WHERE id = ?", (json.dumps(stats, sort_keys=True), run_id))
 
+    def delete_run(self, run_id: int) -> None:
+        """D-44: a scheduled run that changed nothing leaves no line in the history."""
+        with self.tx() as c:
+            c.execute("DELETE FROM runs WHERE id = ?", (run_id,))
+
     def interrupt_running(self, ended_at: str) -> int:
         """D-06: a run left 'running' by a stop becomes 'interrupted'."""
         with self.tx() as c:
